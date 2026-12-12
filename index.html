@@ -56,8 +56,15 @@ button{border:0;background:none;cursor:pointer;min-height:44px;touch-action:mani
 .gross{font:700 52px/1 var(--rund);font-variant-numeric:tabular-nums;text-align:center;margin:20px 0 2px;letter-spacing:-.01em}
 .gross small{font-size:20px;font-weight:600;color:var(--tafel-leise);letter-spacing:0;margin-left:6px}
 .tafel .stand{text-align:center;margin:0}
-.balken{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin:20px 8px 0}
+.balken{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin:14px 4px 0}
 .balken>div{display:flex;flex-direction:column;align-items:center;gap:6px}
+.balken>div{padding:8px 0 4px;border-radius:12px}
+.balken .frei{background:rgba(255,255,255,.07)}
+.balken .feier span{color:#ffd27a}
+.balken .feier.heute span{color:#0b3a55}
+.festtag{text-align:center;color:#ffd27a;font-size:15px;font-weight:600;margin:12px 0 0}
+.konto{text-align:center;color:var(--tafel-leise);font-size:15px;margin:12px 0 0}
+.konto b{color:#fff;font-family:var(--rund);font-variant-numeric:tabular-nums}
 .saeule{height:72px;width:100%;max-width:34px;display:flex;align-items:flex-end}
 .saeule i{display:block;width:100%;border-radius:8px;background:var(--tuerkis)}
 .saeule i.null{height:5px!important;border-radius:3px;background:rgba(255,255,255,.16)}
@@ -116,8 +123,13 @@ input::-webkit-date-and-time-value{text-align:center}
 .tagkopf b{flex:1;font-weight:600}
 .kalender{flex:none;width:44px;height:44px;border-radius:13px;background:var(--grund);color:var(--leise);display:flex;align-items:center;justify-content:center;font:700 18px/1 var(--rund);font-variant-numeric:tabular-nums}
 .ja .kalender{background:var(--blau);color:var(--auf-blau)}
+.tagkopf small{display:block;font-size:13px;font-weight:500;color:var(--leise)}
+.tagkopf small.fest{color:var(--rot)}
+.rot:not(.ja) .kalender{color:var(--rot)}
 .tagkopf .plus{color:var(--blau);font-weight:600}
 .taginhalt{padding:4px 16px 12px}
+.feld .paar{margin-top:12px}
+.feld .paar label{margin:0}
 .paar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .reihe{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
 .reihe button{font-size:15px}
