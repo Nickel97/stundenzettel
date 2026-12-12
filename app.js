@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 11; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 12; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -394,28 +394,29 @@
   const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
   const euro = b => b.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
   const posten = (links, unten, rechts) => `<div class="zeile"><span class="mitte"><b>${links}</b>${unten ? `<span class="leise">${unten}</span>` : ''}</span><span class="std">${rechts}</span></div>`;
-  function lohnliste(min, art, ohne, fest) {
-    const l = daten.lohn, satz = zahl(l.stunde); if (!satz || !(min + ohne)) return '';
-    const cent = b => Math.round(b * 100 + 1e-6) / 100, grund = cent(min / 60 * satz), frei = cent(ohne / 60 * satz), feste = cent(fest / 60 * satz);
+  // Jeden Monat gleich viele bezahlte Stunden (35 → 151,67), der Rest geht aufs Stundenkonto. Zuschläge gibt es für wirklich gearbeitete Stunden.
+  function lohnliste(min, art, ohne) {
+    const l = daten.lohn, satz = zahl(l.stunde), w = wochenstd(); if (!satz || !(min + ohne)) return '';
+    const cent = b => Math.round(b * 100 + 1e-6) / 100, stunden = cent((w ? w * 260 : min) / 60), grund = cent(stunden * satz);
     const extra = [['Sonntagszuschlag', art.so, zahl(l.so)], ['Feiertagszuschlag', art.ft, zahl(l.ft)]].filter(x => x[1] && x[2]).map(([name, m, p]) => [name, m, p, cent(m / 60 * satz * p / 100)]);
-    return `<h2>Lohn, geschätzt</h2><div class="karten">${min ? posten('Grundlohn', `${std(min)} Std. × ${euro(satz)}`, euro(grund)) : ''}${ohne ? posten('Ohne Einsatz', `${std(ohne)} Std. × ${euro(satz)}`, (min ? '+ ' : '') + euro(frei)) : ''}${fest ? posten('Feiertage frei', `${std(fest)} Std. × ${euro(satz)}`, '+ ' + euro(feste)) : ''}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} %`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund + frei + feste))}</span></div></div>
-      <p class="leise">Nur zum Vergleichen, es gilt deine Abrechnung. Nicht dabei: Urlaub, Krankheit und andere Zuschläge.</p>`;
+    return `<h2>Lohn, geschätzt</h2><div class="karten">${posten(w ? 'Fester Monatslohn' : 'Grundlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} %`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund))}</span></div></div>
+      <p class="leise">Nur zum Vergleichen, es gilt deine Abrechnung. ${w ? 'Andere Zuschläge sind nicht dabei.' : 'Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.'}</p>`;
   }
   // Durchschnitt: Wochenstunden × 52 Wochen ÷ 12 Monate
   function monatsstand(jahr, monat, min, ohne, fest) {
     const w = wochenstd(); if (!w || !(min + ohne)) return '';
     const ziel = w * 260, d = min + ohne + fest - ziel, vorbei = Date.UTC(jahr, monat + 1, 1) <= heute();
     return `<h2>Dein Monat</h2><div class="karten">${posten('Gearbeitet', '', std(min) + ' Std.')}${ohne ? posten('Ohne Einsatz', '', std(ohne) + ' Std.') : ''}${fest ? posten('Feiertage frei', '', std(fest) + ' Std.') : ''}<div class="summe"><span>Zusammen</span><span>${std(min + ohne + fest)} Std.</span></div></div>
-      <p>${Math.abs(d) < .3 ? `Genau deine ${std(ziel)} Std. im Monat` : d > 0 ? `<b>+${std(d)}</b> über deinen ${std(ziel)} Std. im Monat` : vorbei ? `<b>−${std(-d)}</b> unter deinen ${std(ziel)} Std. im Monat` : `Noch <b>${std(-d)}</b> bis zu deinen ${std(ziel)} Std. im Monat`}</p>
-      <p class="leise">${std(ziel)} Std. sind der Durchschnitt übers Jahr. In kurzen Monaten landest du auch bei voller Arbeitszeit etwas darunter, in langen darüber.</p>`;
+      <p>${Math.abs(d) < .3 ? `Genau deine ${std(ziel)} Std. im Monat` : d > 0 ? `<b>+${std(d)} Std.</b> aufs Stundenkonto` : vorbei ? `<b>−${std(-d)} Std.</b> vom Stundenkonto` : `Noch <b>${std(-d)}</b> bis zu deinen ${std(ziel)} Std. im Monat`}</p>
+      <p class="leise">${std(ziel)} Std. sind der Durchschnitt übers Jahr. In kurzen Monaten landest du auch bei voller Arbeitszeit etwas darunter, in langen darüber. Das Stundenkonto stimmt nur, wenn alle Zettel des Monats in der App sind. Urlaub und Krankheit zählen hier noch nicht mit.</p>`;
   }
   function wochenliste(jahr, monat) {
     if (!wochenstd()) return '';
     const wochen = [...new Set([...daten.zettel.map(z => z.mo), ...daten.ohne.map(montag)])].filter(mo => { const d = new Date(mo + 3 * TAG); return d.getUTCFullYear() === jahr && d.getUTCMonth() === monat; }).sort((a, b) => a - b)
       .map(mo => ({ mo, ist: daten.zettel.filter(z => z.mo === mo).reduce((s, z) => s + summe(z), 0) + ohneWoche(mo), ohne: ohneWoche(mo), vorbei: mo + 7 * TAG <= heute() })).filter(w => w.ist);
     if (!wochen.length) return '';
-    const vz = d => (d < 0 ? '−' : d ? '+' : '±') + std(Math.abs(d)), fertig = wochen.filter(w => w.vorbei);
-    return `<h2>Plus und Minus</h2><div class="karten">${wochen.map(w => posten('KW ' + kw(w.mo).nr, `${std(w.ist)} von ${glatt(soll(w.mo))} Std.${w.ohne ? `<br>davon ${std(w.ohne)} ohne Einsatz` : ''}`, w.vorbei ? vz(w.ist - soll(w.mo)) : w.mo > heute() ? 'kommt noch' : 'läuft noch')).join('')}${fertig.length ? `<div class="summe"><span>Zusammen</span><span>${vz(fertig.reduce((s, w) => s + w.ist - soll(w.mo), 0))} Std.</span></div>` : ''}</div>
+    const vz = d => (d < 0 ? '−' : d ? '+' : '±') + std(Math.abs(d));
+    return `<h2>Plus und Minus je Woche</h2><div class="karten">${wochen.map(w => posten('KW ' + kw(w.mo).nr, `${std(w.ist)} von ${glatt(soll(w.mo))} Std.${w.ohne ? `<br>davon ${std(w.ohne)} ohne Einsatz` : ''}`, w.vorbei ? vz(w.ist - soll(w.mo)) : w.mo > heute() ? 'kommt noch' : 'läuft noch')).join('')}</div>
       <p class="leise">Feiertage von Montag bis Freitag senken das Soll um einen Tag. Wochen ohne Eintrag zählen nicht mit. Eine Woche gehört zu dem Monat, in dem ihr Donnerstag liegt.</p>`;
   }
   function vMonat() {
@@ -437,7 +438,7 @@
       ${ohne.length ? `<h2>Ohne Einsatz</h2><div class="karten">${ohne.map(([t, m]) => posten(TAGE[(t - montag(t)) / TAG] + ', ' + kurz(t), '', wochenstd() ? std(m) + ' Std.' : '–')).join('')}</div>` : ''}
       ${monatsstand(jahr, monat, alles, frei, fest)}
       ${art.sa + art.so + art.ft ? `<h2>Wochenende und Feiertage</h2><div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div><p class="leise">Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag.</p>` : ''}
-      ${wochenliste(jahr, monat)}${lohnliste(alles, art, frei, fest)}
+      ${wochenliste(jahr, monat)}${lohnliste(alles, art, frei)}
       ${feste.length ? `<h2>Feiertage in NRW</h2><div class="karten">${feste.map(([ms, n]) => posten(n, '', TAGE[(new Date(ms).getUTCDay() + 6) % 7].slice(0, 2) + ' ' + kurz(ms))).join('')}</div>` : ''}`;
   }
 
