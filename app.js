@@ -130,10 +130,10 @@
       const eins = signiert.length === 1;
       if (!confirm((eins ? 'Ist das PDF verschickt oder gesichert?' : 'Sind alle ' + signiert.length + ' PDFs verschickt oder gesichert?')
         + '\n\nBei „OK“ wird die Unterschrift des Kunden aus der App gelöscht. Sie steht dann nur noch im PDF. Bei „Abbrechen“ kannst du es noch einmal versuchen.')) { zeige(); return; }
-      signiert.forEach(z => { z.sigK = { datum: z.sigK.datum }; z.geteilt = true; });
+      signiert.forEach(z => { z.sigK = { datum: z.sigK.datum }; z.geteilt = true; z.fertigAm = datum(heute()); });
     }
     speichern(); zeige();
-    melde(signiert.length ? 'Erledigt. Kundenunterschrift gelöscht.' : 'PDF erstellt: ' + dateien[0].name);
+    melde(signiert.length ? 'Abgeschlossen. Kundenunterschrift gelöscht.' : 'PDF erstellt: ' + dateien[0].name);
   }
 
   // beide Unterschriften da und noch nicht geteilt
@@ -165,7 +165,7 @@
       id: Date.now().toString(36) + 'i' + i, mo: z.mo, kunde: text(z.kunde), ort: text(z.ort),
       tage: z.tage.map(t => t && { von: zeit(t.von), bis: zeit(t.bis), p: (Array.isArray(t.p) ? t.p : []).filter(Array.isArray).slice(0, 2).map(p => [zeit(p[0]), zeit(p[1])]), sonst: text(t.sonst) }),
       sigM: z.sigM && tag(z.sigM.datum) && strich(z.sigM.s) ? { datum: z.sigM.datum, s: z.sigM.s } : null,
-      sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true
+      sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true, fertigAm: tag(z.fertigAm) || undefined
     }));
     return { name: text(d.name), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel };
   }
@@ -195,9 +195,23 @@
   }
 
   function marke(z) {
-    if (z.geteilt) return '<span class="marke gut">geteilt</span>';
-    if (bereit(z)) return '<span class="marke blau">unterschrieben</span>';
+    if (z.geteilt) return '<span class="marke gut">✓ abgeschlossen</span>';
+    if (bereit(z)) return '<span class="marke blau">PDF sichern</span>';
     return '<span class="marke">offen</span>';
+  }
+  // Was fehlt noch? (kurz, für Listen)
+  function fehlt(z) {
+    if (bereit(z)) return 'PDF noch nicht gesichert';
+    if (problem(z)) return 'noch nicht vollständig';
+    return !z.sigK ? 'Unterschrift vom Kunden fehlt' : 'deine Unterschrift fehlt';
+  }
+  function schritte(z) {
+    const liste = [
+      [!problem(z), 'Kunde und Zeiten eingetragen', 'Kunde und Zeiten eintragen'],
+      [!!z.sigM, 'Von dir unterschrieben' + (z.sigM ? ' am ' + z.sigM.datum : ''), 'Deine Unterschrift einfügen'],
+      [!!z.sigK, 'Vom Kunden unterschrieben' + (z.sigK ? ' am ' + z.sigK.datum : ''), 'Kunden unterschreiben lassen'],
+      [z.geteilt, 'PDF gesichert oder verschickt' + (z.fertigAm ? ' am ' + z.fertigAm : ''), 'PDF sichern oder verschicken']];
+    return `<div class="karten schritte">${z.geteilt ? '<p class="fertig"><b>✓ Abgeschlossen</b></p>' : ''}${liste.map(([ok, ja, nein]) => `<div class="schritt${ok ? ' ok' : ''}"><span aria-hidden="true">${ok ? '✓' : '○'}</span>${ok ? ja : nein + '<span class="nurvor"> (fehlt noch)</span>'}</div>`).join('')}</div>`;
   }
 
   const istIOS = /iPhone|iPad/.test(navigator.userAgent);
@@ -205,6 +219,8 @@
 
   function vWoche() {
     const w = kw(woche), liste = daten.zettel.filter(z => z.mo === woche), fertig = liste.filter(bereit);
+    const zu = liste.filter(z => z.geteilt).length;
+    const alt = daten.zettel.filter(z => !z.geteilt && z.mo < montag(heute()) && z.mo !== woche && (z.kunde.trim() || z.tage.some(Boolean))).sort((x, y) => x.mo - y.mo);
     const eingerichtet = vorlage() && daten.name && daten.sig;
     return `<div class="kopf"><button class="link" data-akt="jetzt"${woche === montag(heute()) ? ' hidden' : ''}>Diese Woche</button><span></span><button class="link" data-akt="einrichten">Einrichten</button></div>
       <div class="woche"><button class="pfeil" data-akt="zurueck" aria-label="Vorige Woche">‹</button>
@@ -212,10 +228,11 @@
       <button class="pfeil" data-akt="vor" aria-label="Nächste Woche">›</button></div>
       ${istIOS && !alsApp ? '<p class="hinweis">Lege die App zuerst auf den Home-Bildschirm: unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“ tippen. Richte sie erst danach ein, denn die Daten aus Safari werden nicht übernommen.</p>' : ''}
       ${eingerichtet ? '' : '<p class="hinweis">Bevor es losgeht, brauchst du noch deine Vorlage, deinen Namen und deine Unterschrift. <button class="link" data-akt="einrichten">Jetzt einrichten</button></p>'}
-      ${liste.length ? `<div class="karten">${liste.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="mitte"><b>${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">${[esc(z.ort), std(summe(z)) + ' Std.'].filter(Boolean).join(' · ')}</span></span>${marke(z)}</button>`).join('')}</div>`
+      ${alt.length ? `<h2>Noch nicht abgeschlossen</h2><div class="karten alt">${alt.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="mitte"><b>KW ${kw(z.mo).nr}: ${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">${fehlt(z)}</span></span><span class="leise" aria-hidden="true">›</span></button>`).join('')}</div><h2>KW ${w.nr}</h2>` : ''}
+      ${liste.length ? `<p class="leise stand">${zu === liste.length ? (zu === 1 ? '✓ Dein Zettel ist abgeschlossen.' : `✓ Alle ${zu} Zettel sind abgeschlossen.`) : `${zu} von ${liste.length} abgeschlossen`}</p><div class="karten">${liste.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="mitte"><b>${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">${[esc(z.ort), std(summe(z)) + ' Std.'].filter(Boolean).join(' · ')}</span></span>${marke(z)}</button>`).join('')}</div>`
         : '<div class="leer"><b>Noch kein Stundenzettel in dieser Woche</b><p class="leise">Lege für jedes Unternehmen einen eigenen an.</p></div>'}
       <button class="haupt" data-akt="neu">Neuer Stundenzettel</button>
-      ${fertig.length ? `<button class="neben" data-akt="alle">${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} teilen</button>` : ''}
+      ${fertig.length ? `<button class="neben" data-akt="alle">${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} sichern oder verschicken</button>` : ''}
       <button class="link breit" data-akt="monat">Monatsübersicht</button>`;
   }
 
@@ -231,8 +248,8 @@
     const z = zettel(), w = kw(z.mo);
     const kopf = `<div class="kopf"><button class="link" data-akt="woche">‹ KW ${w.nr}</button><button class="link rot" data-akt="loeschen">Löschen</button></div>`;
     if (z.sigK) return kopf + `<h1>${esc(z.kunde)}</h1><p class="leise">${esc(z.ort)}</p>${tabelle(z)}
-      <p class="leise">Vom Kunden unterschrieben am ${z.sigK.datum}. ${z.sigM ? `Von dir unterschrieben am ${z.sigM.datum}.` : 'Deine Unterschrift fehlt noch.'}</p>
-      ${z.geteilt ? '<p class="leise">Das PDF ist geteilt. Die Unterschrift des Kunden ist nicht mehr in der App gespeichert.</p>' : z.sigM ? `<button class="haupt" data-akt="teile">PDF teilen</button><p class="leise">Dateiname: ${esc(dateiname(z))}</p>` : '<button class="haupt" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
+      ${schritte(z)}
+      ${z.geteilt ? '<p class="leise">Die Unterschrift des Kunden steht nur noch im PDF, nicht mehr in der App.</p>' : z.sigM ? `<button class="haupt" data-akt="teile">PDF sichern oder verschicken</button><p class="leise">Dateiname: ${esc(dateiname(z))}</p>` : '<button class="haupt" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
       <button class="neben" data-akt="aendern">Ändern</button>`;
 
     const namen = new Set(), bekannt = [...daten.kunden, ...daten.zettel.filter(a => a !== z && a.kunde.trim()).map(a => ({ name: a.kunde.trim(), ort: a.ort.trim() }))]
@@ -245,6 +262,7 @@
       <label>Einsatzort<input type="text" data-feld="ort" value="${esc(z.ort)}" autocomplete="off"></label></div>
       <h2>Arbeitstage</h2>
       <div class="karten">${z.tage.map((t, i) => vTag(z, t, i)).join('')}<div class="summe"><span>Gesamt</span><span id="gesamt">${std(summe(z))} Std.</span></div></div>
+      <p class="leise">Deine Eingaben werden automatisch gespeichert.</p>
       <h2>Unterschriften</h2>
       ${z.sigM ? `<p class="leise">Du hast am ${z.sigM.datum} unterschrieben. <button class="link" data-akt="ichraus">Entfernen</button></p>` : '<button class="neben" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
       <button class="haupt" data-akt="kunde">Kunden unterschreiben lassen</button>
@@ -384,7 +402,7 @@
       const z = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), mo: woche, kunde: '', ort: '', tage: Array(7).fill(null), sigM: null, sigK: null, geteilt: false };
       daten.zettel.push(z); speichern(); offen = -1; ansicht = { art: 'zettel', id: z.id }; zeige();
     },
-    oeffne(b) { offen = -1; ansicht = { art: 'zettel', id: b.dataset.id }; zeige(); },
+    oeffne(b) { offen = -1; ansicht = { art: 'zettel', id: b.dataset.id }; woche = zettel().mo; zeige(); },
     loeschen() {
       const z = zettel(), leer = !z.kunde && !z.tage.some(Boolean);
       if (!leer && !confirm(`Stundenzettel${z.kunde ? ' für ' + z.kunde : ''} löschen? Das lässt sich nicht rückgängig machen.`)) return;
@@ -425,7 +443,7 @@
     },
     aendern() {
       if (!confirm('Beim Ändern werden beide Unterschriften entfernt. Der Kunde muss danach neu unterschreiben. Trotzdem ändern?')) return;
-      const z = zettel(); z.sigK = z.sigM = null; z.geteilt = false; speichern(); zeige();
+      const z = zettel(); z.sigK = z.sigM = null; z.geteilt = false; delete z.fertigAm; speichern(); zeige();
     },
     teile() { const z = zettel(), p = problem(z); if (p) { melde(p); return; } teilen([z]); },
     alle() { teilen(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
