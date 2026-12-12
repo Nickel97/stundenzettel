@@ -1,0 +1,369 @@
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const app = $('#app');
+  const TAGE = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+  const RECHT = 'Die qualifizierten Stunden sind reine Arbeitszeit, sämtliche Pausen sind abgezogen. Wir erkennen obige Stunden an und bestätigen die ordnungsgemäße Ausführung der Arbeit. Der diesem Auftrag zugrunde liegende Arbeitnehmerüberlassungsvertrag gemäß Art.1 § 12 AÜG wird durch Unterschrift bestätigt.';
+  const esc = t => String(t ?? '').replace(/[&<>"']/g, z => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[z]));
+
+  /* ---------- Speicher (nur auf diesem Gerät) ---------- */
+  let daten = { name: '', sig: null, kunden: [], zettel: [] };
+  try { daten = Object.assign(daten, JSON.parse(localStorage.getItem('sz.daten') || '{}')); } catch (e) { /* leer starten */ }
+  function speichern() {
+    try { localStorage.setItem('sz.daten', JSON.stringify(daten)); return true; }
+    catch (e) { melde('Der Speicher ist voll. Bitte alte Stundenzettel löschen.'); return false; }
+  }
+  function vorlage() {
+    const t = localStorage.getItem('sz.vorlage');
+    return t ? Uint8Array.from(atob(t), z => z.charCodeAt(0)) : null;
+  }
+
+  let uhr;
+  function melde(t) {
+    const m = $('#meldung'); m.textContent = t; m.classList.add('da');
+    clearTimeout(uhr); uhr = setTimeout(() => m.classList.remove('da'), 3500);
+  }
+
+  /* ---------- Datum und Kalenderwoche (ISO, Montag bis Sonntag) ---------- */
+  const TAG = 864e5;
+  const heute = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
+  const montag = ms => ms - ((new Date(ms).getUTCDay() + 6) % 7) * TAG;
+  function kw(mo) {
+    const jahr = new Date(mo + 3 * TAG).getUTCFullYear(); // der Donnerstag bestimmt das Jahr
+    return { jahr, nr: Math.round((mo - montag(Date.UTC(jahr, 0, 4))) / (7 * TAG)) + 1 };
+  }
+  const zwei = n => String(n).padStart(2, '0');
+  const datum = ms => { const d = new Date(ms); return `${zwei(d.getUTCDate())}.${zwei(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`; };
+  const kurz = ms => datum(ms).slice(0, 6);
+
+  /* ---------- Stunden ---------- */
+  const min = t => /^\d\d:\d\d/.test(t || '') ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : null;
+  const std = m => (m / 60).toFixed(2).replace('.', ',');
+  function rechne(t) {
+    const von = min(t.von); let bis = min(t.bis);
+    const pausen = t.p.filter(p => p[0] || p[1]);
+    if (von === null && bis === null) {
+      if (pausen.length) return { min: 0, fehler: 'Arbeitszeit fehlt.' };
+      return { min: 0, ohne: true, fehler: t.sonst.trim() ? '' : 'Bitte Arbeitszeit eintragen.' };
+    }
+    if (von === null || bis === null) return { min: 0, fehler: 'Beginn oder Ende fehlt.' };
+    if (von === bis) return { min: 0, fehler: 'Beginn und Ende sind gleich.' };
+    if (bis < von) bis += 1440; // Nachtschicht
+    const teile = [];
+    for (const p of pausen) {
+      let a = min(p[0]), b = min(p[1]);
+      if (a === null || b === null) return { min: bis - von, fehler: 'Bei der Pause fehlt eine Uhrzeit.' };
+      if (a < von) a += 1440;
+      if (b < a) b += 1440;
+      if (a === b || b > bis) return { min: bis - von, fehler: 'Die Pause liegt nicht in der Arbeitszeit.' };
+      teile.push([a, b]);
+    }
+    teile.sort((x, y) => x[0] - y[0]);
+    if (teile.some((x, i) => i && x[0] < teile[i - 1][1])) return { min: bis - von, fehler: 'Die Pausen überschneiden sich.' };
+    return { min: bis - von - teile.reduce((s, x) => s + x[1] - x[0], 0), fehler: '' };
+  }
+  const summe = z => z.tage.reduce((s, t) => s + (t ? rechne(t).min : 0), 0);
+  function problem(z) {
+    if (!daten.name.trim()) return 'Bitte zuerst unter „Einrichten“ deinen Namen eintragen.';
+    if (!z.kunde.trim()) return 'Bitte den Namen des Kunden eintragen.';
+    if (!z.tage.some(Boolean)) return 'Bitte mindestens einen Tag eintragen.';
+    for (let i = 0; i < 7; i++) if (z.tage[i]) { const f = rechne(z.tage[i]).fehler; if (f) return `${TAGE[i]}: ${f}`; }
+    return '';
+  }
+
+  /* ---------- PDF ---------- */
+  function rohname(z) {
+    const w = kw(z.mo);
+    const firma = z.kunde.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 50) || 'Kunde';
+    return `Stundenzettel_KW${zwei(w.nr)}_${w.jahr}_${firma}`;
+  }
+  function dateiname(z) {
+    const gleiche = daten.zettel.filter(a => a.mo === z.mo && rohname(a) === rohname(z));
+    const nr = gleiche.indexOf(z);
+    return rohname(z) + (nr > 0 ? '_' + (nr + 1) : '') + '.pdf';
+  }
+  function alsDatei(z) {
+    const bytes = StundenzettelPDF.erzeuge(vorlage(), {
+      mitarbeiter: daten.name, kunde: z.kunde.trim(), ort: z.ort.trim(),
+      tage: z.tage.map((t, i) => {
+        if (!t) return null;
+        const r = rechne(t);
+        return {
+          datum: datum(z.mo + i * TAG), zeit: r.ohne ? '' : `${t.von} – ${t.bis}`,
+          pausen: t.p.filter(p => p[0] && p[1]).map(p => `${p[0]} – ${p[1]}`),
+          sonst: t.sonst, stunden: r.ohne ? '' : std(r.min)
+        };
+      }),
+      sigMitarbeiter: z.sigM, sigKunde: z.sigK
+    });
+    return new File([bytes], dateiname(z), { type: 'application/pdf' });
+  }
+  async function teilen(liste) {
+    if (!vorlage()) { ansicht = { art: 'einrichten' }; zeige(); melde('Bitte zuerst deine Vorlage laden.'); return; }
+    let dateien;
+    try { dateien = liste.map(alsDatei); } catch (e) { melde(e.message); return; }
+    let geteilt = false;
+    if (navigator.canShare && navigator.canShare({ files: dateien })) {
+      try { await navigator.share({ files: dateien }); geteilt = true; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    if (!geteilt) for (const d of dateien) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(d); a.download = d.name;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+    // Fremde Unterschriften bleiben nur so lange in der App, bis das PDF wirklich angekommen ist.
+    const signiert = liste.filter(bereit);
+    if (signiert.length) {
+      const eins = signiert.length === 1;
+      if (!confirm((eins ? 'Ist das PDF verschickt oder gesichert?' : 'Sind alle ' + signiert.length + ' PDFs verschickt oder gesichert?')
+        + '\n\nBei „OK“ wird die Unterschrift des Kunden aus der App gelöscht. Sie steht dann nur noch im PDF. Bei „Abbrechen“ kannst du es noch einmal versuchen.')) { zeige(); return; }
+      signiert.forEach(z => { z.sigK = { datum: z.sigK.datum }; z.geteilt = true; });
+    }
+    speichern(); zeige();
+    melde(signiert.length ? 'Erledigt. Kundenunterschrift gelöscht.' : 'PDF erstellt: ' + dateien[0].name);
+  }
+
+  // beide Unterschriften da und noch nicht geteilt
+  const bereit = z => !!(z.sigM && z.sigK && z.sigK.s);
+
+  function merkeKunde(z) {
+    const name = z.kunde.trim(); if (!name) return;
+    daten.kunden = [{ name, ort: z.ort.trim() }, ...daten.kunden.filter(k => k.name !== name || k.ort !== z.ort.trim())].slice(0, 40);
+  }
+
+  /* ---------- Ansichten ---------- */
+  let ansicht = { art: 'woche' }, woche = montag(heute()), offen = -1;
+  const zettel = () => daten.zettel.find(z => z.id === ansicht.id);
+
+  function zeige(oben) {
+    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vUnterschrift, ich: vUnterschrift, einrichten: vEinrichten }[ansicht.art]();
+    if (oben !== false) window.scrollTo(0, 0);
+    if (ansicht.art === 'kunde' || ansicht.art === 'ich') starteStift();
+    if (ansicht.art === 'einrichten' && daten.sig) male($('.klein canvas'), daten.sig, true);
+  }
+
+  function marke(z) {
+    if (z.geteilt) return '<span class="marke gut">geteilt</span>';
+    if (bereit(z)) return '<span class="marke blau">unterschrieben</span>';
+    return '<span class="marke">offen</span>';
+  }
+
+  const istIOS = /iPhone|iPad/.test(navigator.userAgent);
+  const alsApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+
+  function vWoche() {
+    const w = kw(woche), liste = daten.zettel.filter(z => z.mo === woche), fertig = liste.filter(bereit);
+    const eingerichtet = vorlage() && daten.name && daten.sig;
+    return `<div class="kopf"><button class="link" data-akt="jetzt"${woche === montag(heute()) ? ' hidden' : ''}>Diese Woche</button><span></span><button class="link" data-akt="einrichten">Einrichten</button></div>
+      <div class="woche"><button class="pfeil" data-akt="zurueck" aria-label="Vorige Woche">‹</button>
+      <div><h1>KW ${w.nr}</h1><span class="leise">${kurz(woche)} – ${datum(woche + 6 * TAG)}</span></div>
+      <button class="pfeil" data-akt="vor" aria-label="Nächste Woche">›</button></div>
+      ${istIOS && !alsApp ? '<p class="hinweis">Lege die App zuerst auf den Home-Bildschirm: unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“ tippen. Richte sie erst danach ein, denn die Daten aus Safari werden nicht übernommen.</p>' : ''}
+      ${eingerichtet ? '' : '<p class="hinweis">Bevor es losgeht, brauchst du noch deine Vorlage, deinen Namen und deine Unterschrift. <button class="link" data-akt="einrichten">Jetzt einrichten</button></p>'}
+      ${liste.length ? `<div class="karten">${liste.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="mitte"><b>${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">${[esc(z.ort), std(summe(z)) + ' Std.'].filter(Boolean).join(' · ')}</span></span>${marke(z)}</button>`).join('')}</div>`
+        : '<div class="leer"><b>Noch kein Stundenzettel in dieser Woche</b><p class="leise">Lege für jedes Unternehmen einen eigenen an.</p></div>'}
+      <button class="haupt" data-akt="neu">Neuer Stundenzettel</button>
+      ${fertig.length ? `<button class="neben" data-akt="alle">${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} teilen</button>` : ''}`;
+  }
+
+  function tabelle(z) {
+    return `<div class="karten"><table><tr><th>Tag</th><th>Zeit</th><th>Pause</th><th>Std.</th></tr>${z.tage.map((t, i) => {
+      if (!t) return '';
+      const r = rechne(t);
+      return `<tr><td>${TAGE[i].slice(0, 2)} ${kurz(z.mo + i * TAG)}</td><td>${r.ohne ? '' : esc(t.von) + '–' + esc(t.bis)}${t.sonst ? `<div class="leise">${esc(t.sonst)}</div>` : ''}</td><td>${t.p.filter(p => p[0] && p[1]).map(p => esc(p[0]) + '–' + esc(p[1])).join('<br>')}</td><td>${r.ohne ? '' : std(r.min)}</td></tr>`;
+    }).join('')}</table><div class="summe"><span>Gesamt</span><span>${std(summe(z))} Std.</span></div></div>`;
+  }
+
+  function vZettel() {
+    const z = zettel(), w = kw(z.mo);
+    const kopf = `<div class="kopf"><button class="link" data-akt="woche">‹ KW ${w.nr}</button><button class="link rot" data-akt="loeschen">Löschen</button></div>`;
+    if (z.sigK) return kopf + `<h1>${esc(z.kunde)}</h1><p class="leise">${esc(z.ort)}</p>${tabelle(z)}
+      <p class="leise">Vom Kunden unterschrieben am ${z.sigK.datum}. ${z.sigM ? `Von dir unterschrieben am ${z.sigM.datum}.` : 'Deine Unterschrift fehlt noch.'}</p>
+      ${z.geteilt ? '<p class="leise">Das PDF ist geteilt. Die Unterschrift des Kunden ist nicht mehr in der App gespeichert.</p>' : z.sigM ? '<button class="haupt" data-akt="teile">PDF teilen</button>' : '<button class="haupt" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
+      <button class="neben" data-akt="aendern">Ändern</button>`;
+
+    const namen = new Set(), bekannt = [...daten.kunden, ...daten.zettel.filter(a => a !== z && a.kunde.trim()).map(a => ({ name: a.kunde.trim(), ort: a.ort.trim() }))]
+      .filter(k => { const s = k.name + '|' + k.ort; return !namen.has(s) && namen.add(s); });
+    ansicht.bekannt = bekannt;
+    return kopf + `<h1>${z.kunde.trim() ? 'Stundenzettel' : 'Neuer Stundenzettel'}</h1><p class="leise">KW ${w.nr}, ${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</p>
+      <h2>Kunde</h2>
+      ${!z.kunde && bekannt.length ? `<div class="chips">${bekannt.slice(0, 12).map((k, i) => `<button data-akt="nimm" data-i="${i}">${esc(k.name)}${bekannt.filter(x => x.name === k.name).length > 1 && k.ort ? ', ' + esc(k.ort) : ''}</button>`).join('')}</div>` : ''}
+      <div class="karten feld"><label>Name des Kunden<input type="text" data-feld="kunde" value="${esc(z.kunde)}" autocomplete="off"></label>
+      <label>Einsatzort<input type="text" data-feld="ort" value="${esc(z.ort)}" autocomplete="off"></label></div>
+      <h2>Arbeitstage</h2>
+      <div class="karten">${z.tage.map((t, i) => vTag(z, t, i)).join('')}<div class="summe"><span>Gesamt</span><span id="gesamt">${std(summe(z))} Std.</span></div></div>
+      <h2>Unterschriften</h2>
+      ${z.sigM ? `<p class="leise">Du hast am ${z.sigM.datum} unterschrieben. <button class="link" data-akt="ichraus">Entfernen</button></p>` : '<button class="neben" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
+      <button class="haupt" data-akt="kunde">Kunden unterschreiben lassen</button>
+      <button class="neben" data-akt="teile">Ohne Kundenunterschrift als PDF teilen</button>`;
+  }
+
+  function vTag(z, t, i) {
+    const auf = t && offen === i, r = t && rechne(t);
+    return `<div class="tag"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span><b>${TAGE[i]}</b> <span class="leise">${kurz(z.mo + i * TAG)}</span></span>
+      ${t ? `<span class="std" id="std${i}">${r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.'}</span>` : '<span class="plus">Eintragen</span>'}</button>
+      ${auf ? `<div class="taginhalt"><div class="paar"><label>Beginn<input type="time" data-tag="${i}" data-feld="von" value="${esc(t.von)}"></label><label>Ende<input type="time" data-tag="${i}" data-feld="bis" value="${esc(t.bis)}"></label></div>
+      ${t.p.map((p, j) => `<div class="paar"><label>${t.p.length > 1 ? j + 1 + '. ' : ''}Pause von<input type="time" data-tag="${i}" data-p="${j}" data-k="0" value="${esc(p[0])}"></label><label>bis<input type="time" data-tag="${i}" data-p="${j}" data-k="1" value="${esc(p[1])}"></label></div>`).join('')}
+      <label>Sonstiges<input type="text" data-tag="${i}" data-feld="sonst" value="${esc(t.sonst)}" autocomplete="off"></label>
+      <p class="fehler" id="fehler${i}">${esc(r.fehler)}</p>
+      <div class="reihe">${t.p.length < 2 ? `<button class="link" data-akt="pause" data-i="${i}">Pause hinzufügen</button>` : `<button class="link" data-akt="pauseweg" data-i="${i}">2. Pause entfernen</button>`}<button class="link rot" data-akt="tagweg" data-i="${i}">Tag entfernen</button></div></div>` : ''}</div>`;
+  }
+
+  function vUnterschrift() {
+    const kunde = ansicht.art === 'kunde', z = kunde && zettel();
+    return `<div class="kopf"><button class="link" data-akt="abbruch">Abbrechen</button><button class="link" data-akt="wisch">Neu ansetzen</button></div>
+      <h1>${kunde ? 'Bitte prüfen und unterschreiben' : 'Deine Unterschrift'}</h1>
+      ${kunde ? `<p><b>${esc(z.kunde)}</b>${z.ort ? ', ' + esc(z.ort) : ''}<br><span class="leise">Mitarbeiter: ${esc(daten.name)}, KW ${kw(z.mo).nr}</span></p>${tabelle(z)}<p class="recht">${RECHT}</p><p class="recht">Bitte mit dem Finger unterschreiben. Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.</p>` : '<p class="leise">Unterschreibe mit dem Finger. Quer gehalten hast du mehr Platz.</p>'}
+      <div class="pad"><canvas aria-label="Feld für die Unterschrift"></canvas></div>
+      <button class="haupt" data-akt="fertig">${kunde ? 'Unterschrift bestätigen' : 'Unterschrift speichern'}</button>`;
+  }
+
+  function vEinrichten() {
+    const v = localStorage.getItem('sz.vorlage');
+    return `<div class="kopf"><button class="link" data-akt="woche">‹ Zurück</button></div><h1>Einrichten</h1>
+      <h2>Vorlage</h2><div class="karten feld"><p>${v ? 'Die LeViva-Vorlage ist geladen.' : 'Wähle einmal das leere PDF „Zeitnachweise“ von LeViva aus.'}</p><p class="leise">Die Vorlage selbst wird nie verändert. Jeder Stundenzettel wird ein neues PDF.</p>
+      <button class="${v ? 'neben' : 'haupt'}" data-akt="vorlage">${v ? 'Andere Datei wählen' : 'PDF auswählen'}</button></div>
+      <h2>Dein Name</h2><div class="karten feld"><label>So steht er auf dem Stundenzettel<input type="text" data-feld="name" value="${esc(daten.name)}" autocomplete="name"></label></div>
+      <h2>Deine Unterschrift</h2><div class="karten feld">${daten.sig ? '<div class="klein"><canvas></canvas></div>' : ''}<button class="${daten.sig ? 'neben' : 'haupt'}" data-akt="ich">${daten.sig ? 'Neu unterschreiben' : 'Unterschreiben'}</button></div>
+      <p class="leise">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teile oder sichere fertige PDFs deshalb gleich.</p>`;
+  }
+
+  /* ---------- Unterschrift zeichnen ---------- */
+  let striche = [];
+  function male(c, s, einpassen) {
+    const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+    c.width = r.width * d; c.height = r.height * d;
+    const g = c.getContext('2d'); g.scale(d, d); g.lineWidth = einpassen ? 1.8 : 2.6; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#0d216b';
+    let f = 1, dx = 0, dy = 0;
+    if (einpassen) {
+      const xs = s.flat().map(p => p[0]), ys = s.flat().map(p => p[1]);
+      const x0 = Math.min(...xs), y0 = Math.min(...ys), b = Math.max(...xs) - x0 || 1, h = Math.max(...ys) - y0 || 1;
+      f = Math.min((r.width - 24) / b, (r.height - 16) / h, 1); dx = (r.width - b * f) / 2 - x0 * f; dy = (r.height - h * f) / 2 - y0 * f;
+    }
+    for (const l of s) {
+      g.beginPath(); g.moveTo(l[0][0] * f + dx, l[0][1] * f + dy);
+      if (l.length === 1) g.lineTo(l[0][0] * f + dx + 0.1, l[0][1] * f + dy);
+      for (const p of l.slice(1)) g.lineTo(p[0] * f + dx, p[1] * f + dy);
+      g.stroke();
+    }
+  }
+  function starteStift() {
+    const c = $('.pad canvas'); striche = []; male(c, striche);
+    let aktiv = null;
+    const punkt = e => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10]; };
+    c.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
+    c.addEventListener('pointerdown', e => {
+      if (aktiv !== null) return;
+      aktiv = e.pointerId; try { c.setPointerCapture(aktiv); } catch (x) { /* unnötig */ }
+      striche.push([punkt(e)]); male(c, striche);
+    });
+    c.addEventListener('pointermove', e => {
+      if (e.pointerId !== aktiv) return;
+      const l = striche[striche.length - 1], g = c.getContext('2d');
+      const alle = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      for (const x of alle.length ? alle : [e]) {
+        const p = punkt(x), v = l[l.length - 1];
+        if (Math.hypot(p[0] - v[0], p[1] - v[1]) < 1.5) continue;
+        l.push(p); g.beginPath(); g.moveTo(...v); g.lineTo(...p); g.stroke();
+      }
+    });
+    const ende = e => { if (e.pointerId === aktiv) aktiv = null; };
+    c.addEventListener('pointerup', ende); c.addEventListener('pointercancel', ende);
+  }
+  // Beim Drehen des iPhones die Zeichnung behalten
+  addEventListener('resize', () => {
+    const c = $('.pad canvas'); if (c) male(c, striche);
+    const k = $('.klein canvas'); if (k && daten.sig) male(k, daten.sig, true);
+  });
+  const genug = s => s.reduce((n, l) => n + l.length, 0) >= 8;
+
+  /* ---------- Bedienung ---------- */
+  function vorschlag(z, i) {
+    const aus = t => t && t.von && t.bis;
+    let t = z.tage.slice(0, i).reverse().find(aus) || z.tage.find(aus);
+    if (!t && z.kunde.trim()) {
+      const alt = daten.zettel.filter(a => a !== z && a.kunde.trim() === z.kunde.trim() && a.tage.some(aus)).sort((a, b) => b.mo - a.mo)[0];
+      if (alt) t = [...alt.tage].reverse().find(aus);
+    }
+    return t ? { von: t.von, bis: t.bis, p: t.p.map(p => [...p]), sonst: '' } : { von: '', bis: '', p: [['', '']], sonst: '' };
+  }
+
+  const tu = {
+    zurueck() { woche -= 7 * TAG; zeige(); }, vor() { woche += 7 * TAG; zeige(); }, jetzt() { woche = montag(heute()); zeige(); },
+    woche() { ansicht = { art: 'woche' }; zeige(); }, einrichten() { ansicht = { art: 'einrichten' }; zeige(); },
+    neu() {
+      const z = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), mo: woche, kunde: '', ort: '', tage: Array(7).fill(null), sigM: null, sigK: null, geteilt: false };
+      daten.zettel.push(z); speichern(); offen = -1; ansicht = { art: 'zettel', id: z.id }; zeige();
+    },
+    oeffne(b) { offen = -1; ansicht = { art: 'zettel', id: b.dataset.id }; zeige(); },
+    loeschen() {
+      const z = zettel(), leer = !z.kunde && !z.tage.some(Boolean);
+      if (!leer && !confirm(`Stundenzettel${z.kunde ? ' für ' + z.kunde : ''} löschen? Das lässt sich nicht rückgängig machen.`)) return;
+      daten.zettel = daten.zettel.filter(a => a !== z); speichern(); tu.woche();
+    },
+    nimm(b) { const k = ansicht.bekannt[b.dataset.i], z = zettel(); z.kunde = k.name; z.ort = k.ort; speichern(); zeige(false); },
+    tag(b) {
+      const i = +b.dataset.i, z = zettel();
+      if (!z.tage[i]) { z.tage[i] = vorschlag(z, i); offen = i; speichern(); } else offen = offen === i ? -1 : i;
+      zeige(false);
+    },
+    tagweg(b) { zettel().tage[b.dataset.i] = null; offen = -1; speichern(); zeige(false); },
+    pause(b) { zettel().tage[b.dataset.i].p.push(['', '']); speichern(); zeige(false); },
+    pauseweg(b) { zettel().tage[b.dataset.i].p.pop(); speichern(); zeige(false); },
+    ichrein() {
+      const z = zettel();
+      if (!daten.sig) { melde('Bitte einmal deine Unterschrift speichern.'); ansicht = { art: 'ich', zurueck: ansicht }; zeige(); return; }
+      const p = problem(z); if (p) { melde(p); return; }
+      z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false);
+    },
+    ichraus() { zettel().sigM = null; speichern(); zeige(false); },
+    kunde() { const p = problem(zettel()); if (p) { melde(p); return; } ansicht = { art: 'kunde', id: ansicht.id }; zeige(); },
+    ich() { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); },
+    abbruch() { ansicht = ansicht.art === 'kunde' ? { art: 'zettel', id: ansicht.id } : ansicht.zurueck; zeige(); },
+    wisch() { striche = []; male($('.pad canvas'), striche); },
+    fertig() {
+      if (!genug(striche)) { melde('Bitte erst im weißen Feld unterschreiben.'); return; }
+      if (ansicht.art === 'ich') { daten.sig = striche; if (speichern()) tu.abbruch(); return; }
+      const z = zettel(); z.sigK = { datum: datum(heute()), s: striche }; merkeKunde(z);
+      if (!speichern()) { z.sigK = null; return; }
+      ansicht = { art: 'zettel', id: z.id }; zeige(); melde('Unterschrift gespeichert.');
+    },
+    aendern() {
+      if (!confirm('Beim Ändern werden beide Unterschriften entfernt. Der Kunde muss danach neu unterschreiben. Trotzdem ändern?')) return;
+      const z = zettel(); z.sigK = z.sigM = null; z.geteilt = false; speichern(); zeige();
+    },
+    teile() { const z = zettel(), p = problem(z); if (p) { melde(p); return; } teilen([z]); },
+    alle() { teilen(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
+    vorlage() { $('#datei').click(); }
+  };
+
+  app.addEventListener('click', e => { const b = e.target.closest('[data-akt]'); if (b) tu[b.dataset.akt](b); });
+
+  app.addEventListener('input', e => {
+    const f = e.target, d = f.dataset;
+    if (d.feld === 'name') { daten.name = f.value; speichern(); return; }
+    const z = ansicht.art === 'zettel' && zettel(); if (!z || z.sigK) return;
+    if (d.tag === undefined) z[d.feld] = f.value;
+    else {
+      const t = z.tage[d.tag];
+      if (d.p !== undefined) t.p[d.p][d.k] = f.value; else t[d.feld] = f.value;
+      const r = rechne(t);
+      $('#std' + d.tag).textContent = r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.';
+      $('#fehler' + d.tag).textContent = r.fehler; $('#gesamt').textContent = std(summe(z)) + ' Std.';
+    }
+    speichern();
+  });
+
+  $('#datei').addEventListener('change', async e => {
+    const d = e.target.files[0]; e.target.value = ''; if (!d) return;
+    const b = new Uint8Array(await d.arrayBuffer());
+    if (!StundenzettelPDF.vorlagePasst(b)) { melde('Das ist nicht die leere LeViva-Vorlage, auf die die App eingestellt ist.'); return; }
+    let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+    try { localStorage.setItem('sz.vorlage', btoa(s)); } catch (x) { melde('Der Speicher ist voll.'); return; }
+    zeige(false); melde('Vorlage geladen.');
+  });
+
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  zeige();
+})();
