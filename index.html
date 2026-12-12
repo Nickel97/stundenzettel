@@ -30,7 +30,7 @@ button{border:0;background:none;cursor:pointer;min-height:44px;touch-action:mani
 :focus-visible{outline:3px solid var(--tuerkis);outline-offset:2px}
 .leise{color:var(--leise);font-size:15px}
 .fehler{color:var(--rot);font-size:15px}
-.pause{color:var(--gelb);font-size:15px}
+.pause{color:var(--gelb);font-size:15px;white-space:pre-line}
 .fehler:empty,.pause:empty{display:none}
 .std{font-family:var(--rund);font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
 .kopf{display:flex;justify-content:space-between;align-items:center;min-height:44px;margin-bottom:8px}
@@ -96,6 +96,7 @@ button{border:0;background:none;cursor:pointer;min-height:44px;touch-action:mani
 .alt{background:var(--gelb-hell);box-shadow:none}
 .alt .zeile{color:var(--gelb);border-color:rgba(119,80,0,.2)}
 .alt .leise{color:inherit}
+.alt .std:empty{display:none}
 .schritt{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--linie);font-size:16px}
 .punkt{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:2px solid var(--gelb);color:var(--gelb)}
 .punkt.ok{border:0;background:var(--gruen-hell);color:var(--gruen)}
@@ -132,10 +133,21 @@ input::-webkit-date-and-time-value{text-align:center}
 .g-urlaub{--g:var(--gruen)}
 .g-krank{--g:var(--gelb)}
 .g-abgelehnt{--g:var(--rot)}
+.g-ausgleich{--g:var(--leise)}
 .fuenf [aria-pressed=true],.wahl [aria-pressed=true]{background:var(--g);color:var(--auf-blau)}
 .fuenf [aria-pressed=true] span{color:inherit}
 .wahl{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:12px 0;padding:4px;border-radius:16px;background:var(--grund)}
 .wahl button{border-radius:12px;font-weight:600;font-size:16px;padding:0 4px;white-space:nowrap}
+.wahl.gruende{grid-template-columns:repeat(6,1fr)}
+.wahl.gruende button{grid-column:span 2;font-size:15px;padding:0}
+.wahl.gruende button:nth-child(n+4){grid-column:span 3}
+.zwoelf{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.zwoelf button{min-height:54px;border-radius:12px;background:var(--grund);padding:6px 0;color:var(--leise)}
+.zwoelf b,.zwoelf span{display:block;line-height:1.2;font-size:15px}
+.zwoelf span{height:16px}
+.zwoelf .ok{background:var(--gruen-hell);color:var(--gruen)}
+.zwoelf [aria-current]{outline:2px solid var(--blau);outline-offset:-2px}
+.hinweis.abstand{margin-top:20px}
 .freiliste{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px;font-weight:600}
 .freiliste i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--g);margin-right:6px}
 .fuenf :disabled{opacity:.55;cursor:default}
