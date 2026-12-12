@@ -108,6 +108,8 @@ button{border:0;background:none;cursor:pointer;min-height:44px;touch-action:mani
 .hinweis{background:var(--gelb-hell);color:var(--gelb);border-radius:16px;padding:13px 16px;margin:0 0 16px;font-size:15px}
 .hinweis .link{display:block;color:inherit;text-decoration:underline;padding:0;margin-bottom:-8px}
 
+.wahlzeile{display:flex;gap:24px}
+
 /* Eingaben */
 label{display:block;font-size:14px;color:var(--leise)}
 input[type=text],input[type=time]{display:block;width:100%;min-width:0;height:50px;margin-top:5px;border:1.5px solid transparent;border-radius:13px;background:var(--grund);padding:0 14px;font-size:17px;color:var(--text);-webkit-appearance:none;appearance:none}
@@ -147,6 +149,8 @@ input::-webkit-date-and-time-value{text-align:center}
 .feld .paar label{margin:0}
 .paar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .paar.mitweg{grid-template-columns:1fr 1fr 44px;align-items:end}
+.paar.drei{grid-template-columns:repeat(3,1fr)}
+.paar.drei input{padding-left:6px;padding-right:6px;text-align:center}
 .weg{min-height:50px;border-radius:14px;background:var(--grund);color:var(--rot);display:grid;place-items:center}
 .reihe{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
 .reihe button{font-size:15px}
