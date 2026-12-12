@@ -1,5 +1,5 @@
 /* Macht die App offline nutzbar. Nach JEDER Änderung an der App VERSION hochzählen. */
-const VERSION = 'stundenzettel-7';
+const VERSION = 'stundenzettel-8';
 const DATEIEN = ['./', 'index.html', 'app.js', 'pdf.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' })))).then(() => self.skipWaiting())));
