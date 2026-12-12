@@ -121,8 +121,15 @@ input::-webkit-date-and-time-value{text-align:center}
 .fuenf button{min-height:58px;border-radius:14px;background:var(--grund);padding:6px 0;transition:transform .12s}
 .fuenf b,.fuenf span{display:block;line-height:1.3}
 .fuenf span{font-size:13px;color:var(--leise)}
-.fuenf [aria-pressed=true]{background:var(--blau);color:var(--auf-blau)}
+.g-ohne{--g:var(--blau)}
+.g-urlaub{--g:var(--gruen)}
+.g-krank{--g:var(--gelb)}
+.fuenf [aria-pressed=true],.wahl [aria-pressed=true]{background:var(--g);color:var(--auf-blau)}
 .fuenf [aria-pressed=true] span{color:inherit}
+.wahl{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:4px;margin:12px 0;padding:4px;border-radius:16px;background:var(--grund)}
+.wahl button{border-radius:12px;font-weight:600;font-size:16px;padding:0 4px;white-space:nowrap}
+.freiliste{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px;font-weight:600}
+.freiliste i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--g);margin-right:6px}
 .fuenf :disabled{opacity:.55;cursor:default}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .chips button{background:var(--blau-hell);color:var(--blau);border-radius:22px;padding:8px 16px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:transform .12s}
