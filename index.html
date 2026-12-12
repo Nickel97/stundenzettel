@@ -68,6 +68,7 @@ button{border:0;background:none;cursor:pointer;min-height:44px;touch-action:mani
 .saeule{height:72px;width:100%;max-width:34px;display:flex;align-items:flex-end}
 .saeule i{display:block;width:100%;border-radius:8px;background:var(--tuerkis)}
 .saeule i.null{height:5px!important;border-radius:3px;background:rgba(255,255,255,.16)}
+.saeule i.ohne{background:none;border:2px dashed var(--tuerkis)}
 .balken span{font-size:13px;font-weight:600;color:var(--tafel-leise);padding:2px 7px;border-radius:10px}
 .balken .heute span{background:#fff;color:#0b3a55}
 .zurheute{display:block;margin:12px auto 0;padding:0 18px;border-radius:22px;background:rgba(255,255,255,.12);color:#fff;font-weight:600;font-size:15px}
@@ -116,6 +117,13 @@ input::-webkit-date-and-time-value{text-align:center}
 .feld{padding:14px 16px 16px}
 .feld p:first-child{margin-top:0}
 .feld label+label{margin-top:14px}
+.fuenf{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}
+.fuenf button{min-height:58px;border-radius:14px;background:var(--grund);padding:6px 0;transition:transform .12s}
+.fuenf b,.fuenf span{display:block;line-height:1.3}
+.fuenf span{font-size:13px;color:var(--leise)}
+.fuenf [aria-pressed=true]{background:var(--blau);color:var(--auf-blau)}
+.fuenf [aria-pressed=true] span{color:inherit}
+.fuenf :disabled{opacity:.55;cursor:default}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .chips button{background:var(--blau-hell);color:var(--blau);border-radius:22px;padding:8px 16px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:transform .12s}
 .tag{border-top:1px solid var(--linie)}
