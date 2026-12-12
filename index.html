@@ -29,6 +29,10 @@ button{border:0;background:none;cursor:pointer;min-height:44px;touch-action:mani
 .fehler{color:var(--rot);font-size:15px}
 .kopf{display:flex;justify-content:space-between;align-items:center;min-height:44px;margin-bottom:8px}
 .link{color:var(--blau);padding:0 4px;font-weight:600}
+.link.breit{display:block;width:100%;margin-top:14px}
+.pause{color:var(--gelb);font-size:15px}
+.fehler:empty,.pause:empty{display:none}
+.std{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
 .link.rot{color:var(--rot)}
 .woche{display:flex;align-items:center;gap:8px;margin:4px 0 20px}
 .woche>div{flex:1;text-align:center}
@@ -90,6 +94,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none;-webkit-user-selec
 <main id="app"></main>
 <div id="meldung" role="status" aria-live="polite"></div>
 <input type="file" id="datei" accept="application/pdf,.pdf" hidden>
+<input type="file" id="sicherung" accept="application/json,.json" hidden>
 <script src="pdf.js"></script>
 <script src="app.js"></script>
 </body>

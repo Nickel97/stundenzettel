@@ -62,6 +62,12 @@
     if (teile.some((x, i) => i && x[0] < teile[i - 1][1])) return { min: bis - von, fehler: 'Die Pausen überschneiden sich.' };
     return { min: bis - von - teile.reduce((s, x) => s + x[1] - x[0], 0), fehler: '' };
   }
+  function pausenhinweis(t) {
+    const r = rechne(t); if (r.fehler || r.ohne) return '';
+    const noetig = r.min > 540 ? 45 : r.min > 360 ? 30 : 0;
+    const gemacht = t.p.filter(p => p[0] && p[1]).map(p => (min(p[1]) - min(p[0]) + 1440) % 1440).filter(m => m >= 15).reduce((x, y) => x + y, 0);
+    return gemacht < noetig ? `Bei mehr als ${noetig === 45 ? 9 : 6} Stunden Arbeit sind mindestens ${noetig} Minuten Pause vorgeschrieben. Angerechnet: ${gemacht} Minuten (es zählen nur Pausen ab 15 Minuten).` : '';
+  }
   const summe = z => z.tage.reduce((s, t) => s + (t ? rechne(t).min : 0), 0);
   function problem(z) {
     if (!daten.name.trim()) return 'Bitte zuerst unter „Einrichten“ deinen Namen eintragen.';
@@ -72,10 +78,17 @@
   }
 
   /* ---------- PDF ---------- */
+  const teil = t => t.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 50);
+  // Aus „Industriestraße 12, 50667 Köln“ wird „Köln“; ohne Einsatzort steht die Firma im Namen
+  function stadt(ort) {
+    const plz = ort.match(/\b\d{5}\s+([^,]+)/);
+    if (plz) return plz[1];
+    const teile = ort.split(',').map(t => t.trim()).filter(Boolean);
+    return teile.find(t => !/\d|str\.|(straße|strasse|weg|platz|allee|gasse|ring|ufer|damm)$/i.test(t)) || teile[0] || '';
+  }
   function rohname(z) {
     const w = kw(z.mo);
-    const firma = z.kunde.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 50) || 'Kunde';
-    return `Stundenzettel_KW${zwei(w.nr)}_${w.jahr}_${firma}`;
+    return [teil(daten.name) || 'Stundenzettel', teil(stadt(z.ort)) || teil(z.kunde) || 'Kunde', 'KW' + zwei(w.nr), w.jahr].join('_');
   }
   function dateiname(z) {
     const gleiche = daten.zettel.filter(a => a.mo === z.mo && rohname(a) === rohname(z));
@@ -131,12 +144,51 @@
     daten.kunden = [{ name, ort: z.ort.trim() }, ...daten.kunden.filter(k => k.name !== name || k.ort !== z.ort.trim())].slice(0, 40);
   }
 
+  /* ---------- Sicherung ---------- */
+  async function sichern() {
+    const ohne = daten.zettel.map(z => ({ ...z, sigK: z.geteilt && z.sigK ? { datum: z.sigK.datum } : null })); // fremde Unterschriften nie mitsichern
+    const d = new Date(), name = `Stundenzettel-Sicherung_${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}.json`;
+    const datei = new File([JSON.stringify({ app: 'stundenzettel', version: 1, daten: { ...daten, zettel: ohne }, vorlage: localStorage.getItem('sz.vorlage') })], name, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [datei] })) {
+      try { await navigator.share({ files: [datei] }); melde('Sicherung erstellt.'); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(datei); a.download = name;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    melde('Sicherung erstellt.');
+  }
+  // Eingelesenes streng prüfen, damit eine kaputte Datei die App nicht beschädigt
+  function pruefe(d) {
+    const text = t => typeof t === 'string' ? t.slice(0, 200) : '', zeit = t => /^\d\d:\d\d$/.test(t) ? t : '', tag = t => /^\d\d\.\d\d\.\d{4}$/.test(t) ? t : '';
+    const strich = s => Array.isArray(s) && s.length && s.every(l => Array.isArray(l) && l.length && l.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) ? s : null;
+    const zettel = d.zettel.filter(z => Number.isInteger(z.mo) && montag(z.mo) === z.mo && Array.isArray(z.tage) && z.tage.length === 7).map((z, i) => ({
+      id: Date.now().toString(36) + 'i' + i, mo: z.mo, kunde: text(z.kunde), ort: text(z.ort),
+      tage: z.tage.map(t => t && { von: zeit(t.von), bis: zeit(t.bis), p: (Array.isArray(t.p) ? t.p : []).filter(Array.isArray).slice(0, 2).map(p => [zeit(p[0]), zeit(p[1])]), sonst: text(t.sonst) }),
+      sigM: z.sigM && tag(z.sigM.datum) && strich(z.sigM.s) ? { datum: z.sigM.datum, s: z.sigM.s } : null,
+      sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true
+    }));
+    return { name: text(d.name), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel };
+  }
+  async function einlesen(datei) {
+    let neu, v;
+    try {
+      const j = JSON.parse(await datei.text()); if (j.app !== 'stundenzettel') throw 0;
+      neu = pruefe(j.daten); v = typeof j.vorlage === 'string' && StundenzettelPDF.vorlagePasst(Uint8Array.from(atob(j.vorlage), z => z.charCodeAt(0))) ? j.vorlage : null;
+    } catch (e) { melde('Das ist keine gültige Stundenzettel-Sicherung.'); return; }
+    const wartet = daten.zettel.filter(bereit).length;
+    if (!confirm(`Sicherung mit ${neu.zettel.length === 1 ? '1 Zettel' : neu.zettel.length + ' Zetteln'} einlesen? Alles, was jetzt in der App steht, wird dadurch ersetzt.${wartet ? '\n\nAchtung: ' + (wartet === 1 ? '1 unterschriebener Zettel ist' : wartet + ' unterschriebene Zettel sind') + ' noch nicht verschickt. Die Kundenunterschrift geht dabei verloren.' : ''}`)) return;
+    const alt = daten; daten = neu;
+    if (!speichern()) { daten = alt; return; }
+    if (v) try { localStorage.setItem('sz.vorlage', v); } catch (e) { /* Vorlage dann von Hand laden */ }
+    zeige(); melde('Sicherung eingelesen.');
+  }
+
   /* ---------- Ansichten ---------- */
   let ansicht = { art: 'woche' }, woche = montag(heute()), offen = -1;
   const zettel = () => daten.zettel.find(z => z.id === ansicht.id);
 
   function zeige(oben) {
-    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten }[ansicht.art]();
+    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, monat: vMonat }[ansicht.art]();
     if (oben !== false) window.scrollTo(0, 0);
     if (ansicht.art === 'stift' || ansicht.art === 'ich') { $('#meldung').classList.remove('da'); starteStift(); }
     if (ansicht.art === 'einrichten' && daten.sig) male($('.klein canvas'), daten.sig, true);
@@ -163,7 +215,8 @@
       ${liste.length ? `<div class="karten">${liste.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="mitte"><b>${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">${[esc(z.ort), std(summe(z)) + ' Std.'].filter(Boolean).join(' · ')}</span></span>${marke(z)}</button>`).join('')}</div>`
         : '<div class="leer"><b>Noch kein Stundenzettel in dieser Woche</b><p class="leise">Lege für jedes Unternehmen einen eigenen an.</p></div>'}
       <button class="haupt" data-akt="neu">Neuer Stundenzettel</button>
-      ${fertig.length ? `<button class="neben" data-akt="alle">${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} teilen</button>` : ''}`;
+      ${fertig.length ? `<button class="neben" data-akt="alle">${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} teilen</button>` : ''}
+      <button class="link breit" data-akt="monat">Monatsübersicht</button>`;
   }
 
   function tabelle(z) {
@@ -179,7 +232,7 @@
     const kopf = `<div class="kopf"><button class="link" data-akt="woche">‹ KW ${w.nr}</button><button class="link rot" data-akt="loeschen">Löschen</button></div>`;
     if (z.sigK) return kopf + `<h1>${esc(z.kunde)}</h1><p class="leise">${esc(z.ort)}</p>${tabelle(z)}
       <p class="leise">Vom Kunden unterschrieben am ${z.sigK.datum}. ${z.sigM ? `Von dir unterschrieben am ${z.sigM.datum}.` : 'Deine Unterschrift fehlt noch.'}</p>
-      ${z.geteilt ? '<p class="leise">Das PDF ist geteilt. Die Unterschrift des Kunden ist nicht mehr in der App gespeichert.</p>' : z.sigM ? '<button class="haupt" data-akt="teile">PDF teilen</button>' : '<button class="haupt" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
+      ${z.geteilt ? '<p class="leise">Das PDF ist geteilt. Die Unterschrift des Kunden ist nicht mehr in der App gespeichert.</p>' : z.sigM ? `<button class="haupt" data-akt="teile">PDF teilen</button><p class="leise">Dateiname: ${esc(dateiname(z))}</p>` : '<button class="haupt" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
       <button class="neben" data-akt="aendern">Ändern</button>`;
 
     const namen = new Set(), bekannt = [...daten.kunden, ...daten.zettel.filter(a => a !== z && a.kunde.trim()).map(a => ({ name: a.kunde.trim(), ort: a.ort.trim() }))]
@@ -205,7 +258,7 @@
       ${auf ? `<div class="taginhalt"><div class="paar"><label>Beginn<input type="time" data-tag="${i}" data-feld="von" value="${esc(t.von)}"></label><label>Ende<input type="time" data-tag="${i}" data-feld="bis" value="${esc(t.bis)}"></label></div>
       ${t.p.map((p, j) => `<div class="paar"><label>${t.p.length > 1 ? j + 1 + '. ' : ''}Pause von<input type="time" data-tag="${i}" data-p="${j}" data-k="0" value="${esc(p[0])}"></label><label>bis<input type="time" data-tag="${i}" data-p="${j}" data-k="1" value="${esc(p[1])}"></label></div>`).join('')}
       <label>Sonstiges<input type="text" data-tag="${i}" data-feld="sonst" value="${esc(t.sonst)}" autocomplete="off"></label>
-      <p class="fehler" id="fehler${i}">${esc(r.fehler)}</p>
+      <p class="fehler" id="fehler${i}">${esc(r.fehler)}</p><p class="pause" id="hinweis${i}">${pausenhinweis(t)}</p>
       <div class="reihe">${t.p.length < 2 ? `<button class="link" data-akt="pause" data-i="${i}">Pause hinzufügen</button>` : `<button class="link" data-akt="pauseweg" data-i="${i}">2. Pause entfernen</button>`}<button class="link rot" data-akt="tagweg" data-i="${i}">Tag entfernen</button></div></div>` : ''}</div>`;
   }
 
@@ -227,6 +280,23 @@
       <div class="leiste"><span class="wer">${z ? `${esc(z.kunde)}, KW ${kw(z.mo).nr}, ${std(summe(z))} Std.` : 'Deine Unterschrift'}</span><button class="haupt" data-akt="fertig">${z ? 'Bestätigen' : 'Speichern'}</button></div></div></div>`;
   }
 
+  const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  function vMonat() {
+    const { jahr, monat } = ansicht, firmen = new Map(); let alles = 0, offene = 0;
+    for (const z of daten.zettel) z.tage.forEach((t, i) => {
+      const d = new Date(z.mo + i * TAG);
+      if (!t || d.getUTCFullYear() !== jahr || d.getUTCMonth() !== monat) return;
+      const m = rechne(t).min, name = z.kunde.trim() || 'Ohne Namen', e = firmen.get(name) || { min: 0, tage: new Set() };
+      e.min += m; if (m) e.tage.add(+d); firmen.set(name, e); alles += m; if (!z.sigK) offene += m;
+    });
+    const liste = [...firmen].sort((x, y) => y[1].min - x[1].min);
+    return `<div class="kopf"><button class="link" data-akt="woche">‹ Zurück</button></div>
+      <div class="woche"><button class="pfeil" data-akt="monatzurueck" aria-label="Voriger Monat">‹</button><div><h1>${MONATE[monat]}</h1><span class="leise">${jahr}</span></div><button class="pfeil" data-akt="monatvor" aria-label="Nächster Monat">›</button></div>
+      ${liste.length ? `<div class="karten">${liste.map(([name, e]) => `<div class="zeile"><span class="mitte"><b>${esc(name)}</b><span class="leise">${e.tage.size === 1 ? '1 Tag' : e.tage.size + ' Tage'}</span></span><span class="std">${std(e.min)} Std.</span></div>`).join('')}<div class="summe"><span>Gesamt</span><span>${std(alles)} Std.</span></div></div>
+      ${offene ? `<p class="leise">Davon ${std(offene)} Std. noch ohne Kundenunterschrift.</p>` : ''}<p class="leise">Pausen sind abgezogen. Nachtschichten zählen zu dem Tag, an dem sie beginnen.</p>`
+        : '<div class="leer"><b>Keine Stunden in diesem Monat</b></div>'}`;
+  }
+
   function vEinrichten() {
     const v = localStorage.getItem('sz.vorlage');
     return `<div class="kopf"><button class="link" data-akt="woche">‹ Zurück</button></div><h1>Einrichten</h1>
@@ -234,6 +304,8 @@
       <button class="${v ? 'neben' : 'haupt'}" data-akt="vorlage">${v ? 'Andere Datei wählen' : 'PDF auswählen'}</button></div>
       <h2>Dein Name</h2><div class="karten feld"><label>So steht er auf dem Stundenzettel<input type="text" data-feld="name" value="${esc(daten.name)}" autocomplete="name"></label></div>
       <h2>Deine Unterschrift</h2><div class="karten feld">${daten.sig ? '<div class="klein"><canvas></canvas></div>' : ''}<button class="${daten.sig ? 'neben' : 'haupt'}" data-akt="ich">${daten.sig ? 'Neu unterschreiben' : 'Unterschreiben'}</button></div>
+      <h2>Sicherung</h2><div class="karten feld"><p class="leise">Speichert Zettel, Unternehmen, Vorlage, Name und deine Unterschrift in einer Datei. Kundenunterschriften sind nicht dabei. Gib die Datei nicht weiter.</p>
+      <button class="neben" data-akt="sichern">Sicherung speichern</button><button class="neben" data-akt="einlesen">Sicherung einlesen</button></div>
       <p class="leise">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teile oder sichere fertige PDFs deshalb gleich.</p>`;
   }
 
@@ -305,6 +377,9 @@
   const tu = {
     zurueck() { woche -= 7 * TAG; zeige(); }, vor() { woche += 7 * TAG; zeige(); }, jetzt() { woche = montag(heute()); zeige(); },
     woche() { ansicht = { art: 'woche' }; zeige(); }, einrichten() { ansicht = { art: 'einrichten' }; zeige(); },
+    monat() { const d = new Date(woche + 3 * TAG); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; zeige(); },
+    monatvor(_, um = 1) { const d = new Date(Date.UTC(ansicht.jahr, ansicht.monat + um, 1)); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; zeige(); },
+    monatzurueck() { tu.monatvor(null, -1); },
     neu() {
       const z = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), mo: woche, kunde: '', ort: '', tage: Array(7).fill(null), sigM: null, sigK: null, geteilt: false };
       daten.zettel.push(z); speichern(); offen = -1; ansicht = { art: 'zettel', id: z.id }; zeige();
@@ -331,7 +406,12 @@
       z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false);
     },
     ichraus() { zettel().sigM = null; speichern(); zeige(false); },
-    kunde() { const p = problem(zettel()); if (p) { melde(p); return; } ansicht = { art: 'kunde', id: ansicht.id }; zeige(); },
+    kunde() {
+      const z = zettel(), p = problem(z); if (p) { melde(p); return; }
+      const knapp = TAGE.filter((_, i) => z.tage[i] && pausenhinweis(z.tage[i]));
+      if (knapp.length && !confirm('Zu wenig Pause eingetragen: ' + knapp.join(', ') + '.\n\nMöchtest du trotzdem weitermachen? Mit „Abbrechen“ kannst du die Zeiten noch einmal prüfen.')) return;
+      ansicht = { art: 'kunde', id: ansicht.id }; zeige();
+    },
     ich() { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); },
     abbruch() { ansicht = ansicht.art === 'stift' ? { art: 'kunde', id: ansicht.id } : ansicht.art === 'kunde' ? { art: 'zettel', id: ansicht.id } : ansicht.zurueck; zeige(); },
     stift() { ansicht = { art: 'stift', id: ansicht.id }; zeige(); },
@@ -349,7 +429,7 @@
     },
     teile() { const z = zettel(), p = problem(z); if (p) { melde(p); return; } teilen([z]); },
     alle() { teilen(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
-    vorlage() { $('#datei').click(); }
+    vorlage() { $('#datei').click(); }, sichern, einlesen() { $('#sicherung').click(); }
   };
 
   app.addEventListener('click', e => { const b = e.target.closest('[data-akt]'); if (b) tu[b.dataset.akt](b); });
@@ -364,7 +444,7 @@
       if (d.p !== undefined) t.p[d.p][d.k] = f.value; else t[d.feld] = f.value;
       const r = rechne(t);
       $('#std' + d.tag).textContent = r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.';
-      $('#fehler' + d.tag).textContent = r.fehler; $('#gesamt').textContent = std(summe(z)) + ' Std.';
+      $('#fehler' + d.tag).textContent = r.fehler; $('#hinweis' + d.tag).textContent = pausenhinweis(t); $('#gesamt').textContent = std(summe(z)) + ' Std.';
     }
     speichern();
   });
@@ -377,6 +457,8 @@
     try { localStorage.setItem('sz.vorlage', btoa(s)); } catch (x) { melde('Der Speicher ist voll.'); return; }
     zeige(false); melde('Vorlage geladen.');
   });
+
+  $('#sicherung').addEventListener('change', e => { const d = e.target.files[0]; e.target.value = ''; if (d) einlesen(d); });
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
