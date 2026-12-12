@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  const APP_VERSION = 9; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -118,8 +119,10 @@
     try { dateien = liste.map(alsDatei); } catch (e) { melde(e.message); return; }
     let geteilt = false;
     if (navigator.canShare && navigator.canShare({ files: dateien })) {
+      teiltGerade = true;
       try { await navigator.share({ files: dateien }); geteilt = true; }
       catch (e) { if (e.name === 'AbortError') return; }
+      finally { teiltGerade = false; }
     }
     if (!geteilt) for (const d of dateien) {
       const a = document.createElement('a'); a.href = URL.createObjectURL(d); a.download = d.name;
@@ -184,6 +187,19 @@
     zeige(); melde('Sicherung eingelesen.');
   }
 
+  /* ---------- Updates ---------- */
+  let anmeldung = null, updateDa = false, sofort = false, teiltGerade = false;
+  // Neue Version nur übernehmen, wenn gerade nichts unterbrochen wird (alle Eingaben sind dann schon gespeichert)
+  function neuLaden() { if (updateDa && !teiltGerade && (sofort || ansicht.art === 'woche')) location.reload(); }
+  async function updateSuchen() {
+    if (!anmeldung) { melde('Das geht gerade nicht. Bitte die App neu starten.'); return; }
+    sofort = true;
+    try { await anmeldung.update(); } catch (e) { sofort = false; melde('Keine Verbindung. Bitte mit Internet noch einmal versuchen.'); return; }
+    if (updateDa) neuLaden();
+    else if (anmeldung.installing || anmeldung.waiting) melde('Neue Version wird geladen …');
+    else { sofort = false; melde('Du hast die neueste Version.'); }
+  }
+
   /* ---------- Ansichten ---------- */
   let ansicht = { art: 'woche' }, woche = montag(heute()), offen = -1;
   const zettel = () => daten.zettel.find(z => z.id === ansicht.id);
@@ -194,6 +210,7 @@
     $('#tabs').hidden = !tabs; app.classList.toggle('mit-tabs', tabs);
     document.querySelectorAll('#tabs button').forEach(b => b.dataset.akt === ansicht.art ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     if (oben !== false) { window.scrollTo(0, 0); app.classList.remove('neu'); void app.offsetWidth; app.classList.add('neu'); }
+    neuLaden();
     if (ansicht.art === 'stift' || ansicht.art === 'ich') { $('#meldung').classList.remove('da'); starteStift(); }
     if (ansicht.art === 'einrichten' && daten.sig) male($('.klein canvas'), daten.sig, true);
   }
@@ -341,7 +358,8 @@
       <h2>${punkt(daten.sig)}Deine Unterschrift</h2><div class="karten feld">${daten.sig ? '<div class="klein"><canvas></canvas></div>' : ''}<button class="${daten.sig ? 'neben' : 'haupt'}" data-akt="ich">${daten.sig ? 'Neu unterschreiben' : 'Unterschreiben'}</button></div>
       <h2>Sicherung</h2><div class="karten feld"><p class="leise">Speichert Zettel, Unternehmen, Vorlage, Name und deine Unterschrift in einer Datei. Kundenunterschriften sind nicht dabei. Gib die Datei nicht weiter.</p>
       <button class="neben" data-akt="sichern">Sicherung speichern</button><button class="neben" data-akt="einlesen">Sicherung einlesen</button></div>
-      <p class="leise">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teile oder sichere fertige PDFs deshalb gleich.</p>`;
+      <p class="leise">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teile oder sichere fertige PDFs deshalb gleich.</p>
+      <button class="link breit" data-akt="updateSuchen">Nach Update suchen</button><p class="leise" style="text-align:center;margin-top:0">App-Version ${APP_VERSION}</p>`;
   }
 
   /* ---------- Unterschrift zeichnen ---------- */
@@ -464,7 +482,7 @@
     },
     teile() { const z = zettel(), p = problem(z); if (p) { melde(p); return; } teilen([z]); },
     alle() { teilen(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
-    vorlage() { $('#datei').click(); }, sichern, einlesen() { $('#sicherung').click(); }
+    vorlage() { $('#datei').click(); }, sichern, updateSuchen, einlesen() { $('#sicherung').click(); }
   };
 
   app.addEventListener('click', e => { const b = e.target.closest('[data-akt]'); if (b) tu[b.dataset.akt](b); });
@@ -501,6 +519,12 @@
   $('#sicherung').addEventListener('change', e => { const d = e.target.files[0]; e.target.value = ''; if (d) einlesen(d); });
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   zeige();
+  if ('serviceWorker' in navigator) {
+    const sw = navigator.serviceWorker; let erstinstallation = !sw.controller;
+    sw.register('sw.js', { updateViaCache: 'none' }).then(r => { anmeldung = r; }).catch(() => {});
+    sw.addEventListener('controllerchange', () => { if (erstinstallation) { erstinstallation = false; return; } updateDa = true; neuLaden(); });
+    // Das iPhone holt die App oft nur aus dem Hintergrund zurück, ohne sie neu zu laden: dann selbst nachsehen
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (anmeldung) anmeldung.update().catch(() => {}); neuLaden(); } });
+  }
 })();
