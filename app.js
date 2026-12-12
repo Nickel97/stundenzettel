@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 15; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 16; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -9,7 +9,7 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, z => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[z]));
 
   /* ---------- Speicher (nur auf diesem Gerät) ---------- */
-  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [] }; // ohne (kein Einsatz), urlaub, krank: freie Tage (ms); lohn: woche, stunde, so, ft (als Text, so wie eingetippt)
+  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [] }; // ohne (kein Einsatz), urlaub, krank: freie Tage (ms); lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
   try { daten = Object.assign(daten, JSON.parse(localStorage.getItem('sz.daten') || '{}')); } catch (e) { /* leer starten */ }
   function speichern() {
     try { localStorage.setItem('sz.daten', JSON.stringify(daten)); return true; }
@@ -239,7 +239,7 @@
       sigM: z.sigM && tag(z.sigM.datum) && strich(z.sigM.s) ? { datum: z.sigM.datum, s: z.sigM.s } : null,
       sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true, fertigAm: tag(z.fertigAm) || undefined
     }));
-    return { name: text(d.name), gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'so', 'ft', 'na'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel };
+    return { name: text(d.name), gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'basis', 'so', 'ft', 'na'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), art: d.lohn && d.lohn.art === 'stunden' ? 'stunden' : '', nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel };
   }
   async function einlesen(datei) {
     let neu, v;
@@ -273,7 +273,7 @@
   const zettel = () => daten.zettel.find(z => z.id === ansicht.id);
 
   function zeige(oben) {
-    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, monat: vMonat }[ansicht.art]();
+    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, monat: vMonat, abrechnung: vAbrechnung }[ansicht.art]();
     const tabs = ['woche', 'monat', 'einrichten'].includes(ansicht.art);
     $('#tabs').hidden = !tabs; app.classList.toggle('mit-tabs', tabs);
     document.querySelectorAll('#tabs button').forEach(b => b.dataset.akt === ansicht.art ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -424,13 +424,15 @@
   const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
   const euro = b => b.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
   const posten = (links, unten, rechts) => `<div class="zeile"><span class="mitte"><b>${links}</b>${unten ? `<span class="leise">${unten}</span>` : ''}</span><span class="std">${rechts}</span></div>`;
-  // Jeden Monat gleich viele bezahlte Stunden (35 → 151,67), der Rest geht aufs Stundenkonto. Zuschläge gibt es für wirklich gearbeitete Stunden.
-  function lohnliste(min, art, ohne) {
-    const l = daten.lohn, satz = zahl(l.stunde), w = wochenstd(); if (!satz || !(min + ohne)) return '';
-    const cent = b => Math.round(b * 100 + 1e-6) / 100, stunden = cent((w ? w * 260 : min) / 60), grund = cent(stunden * satz);
-    const extra = [['Sonntagszuschlag', art.zso, zahl(l.so)], ['Feiertagszuschlag', art.zft, zahl(l.ft)], ['Nachtzuschlag', art.zna, zahl(l.na)]].filter(x => x[1] && x[2]).map(([name, m, p]) => [name, m, p, cent(m / 60 * satz * p / 100)]);
-    return `<h2>Lohn, geschätzt</h2><div class="karten">${posten(w ? 'Fester Monatslohn' : 'Grundlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} %`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund))}</span></div></div>
-      <p class="leise">Nur zum Vergleichen, es gilt deine Abrechnung. ${art.na ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}${w ? 'Andere Zuschläge sind nicht dabei.' : 'Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.'}</p>`;
+  // Fest: jeden Monat gleich viele bezahlte Stunden, der Rest geht aufs Stundenkonto. Sonst: alles, was im Monat zählt.
+  // Zuschläge gibt es für wirklich gearbeitete Stunden, und zwar auf den Grundlohn.
+  const festerLohn = () => !!wochenstd() && daten.lohn.art !== 'stunden';
+  function lohnliste(min, art, ohne, fest) {
+    const l = daten.lohn, satz = zahl(l.stunde), basis = zahl(l.basis) || satz, w = wochenstd(), fix = festerLohn(); if (!satz || !(min + ohne)) return '';
+    const cent = b => Math.round(b * 100 + 1e-6) / 100, stunden = cent((fix ? w * 260 : min + ohne + fest) / 60), grund = cent(stunden * satz);
+    const extra = [['Sonntagszuschlag', art.zso, zahl(l.so)], ['Feiertagszuschlag', art.zft, zahl(l.ft)], ['Nachtzuschlag', art.zna, zahl(l.na)]].filter(x => x[1] && x[2]).map(([name, m, p]) => [name, m, p, cent(m / 60 * basis * p / 100)]);
+    return `<h2>Lohn, geschätzt</h2><div class="karten">${posten(fix ? 'Fester Monatslohn' : 'Stundenlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} % von ${euro(basis)}`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund))}</span></div></div>
+      <p class="leise">Nur zum Vergleichen, es gilt deine Abrechnung. ${art.na ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}${w || l.art === 'stunden' ? 'Andere Zuschläge und geldwerte Vorteile (zum Beispiel ein Firmenwagen) sind nicht dabei.' : 'Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.'}</p>`;
   }
   const tagkurz = t => TAGE[(t - montag(t)) / TAG].slice(0, 2) + ' ' + kurz(t);
   // Freie Tage mit gleichem Grund zusammenfassen; Wochenenden und Feiertage dazwischen trennen nicht
@@ -447,8 +449,8 @@
     const w = wochenstd(), ohne = tage.reduce((x, e) => x + e[1], 0); if (!w || !(min + ohne)) return '';
     const ziel = w * 260, d = min + ohne + fest - ziel, vorbei = Date.UTC(jahr, monat + 1, 1) <= heute();
     return `<h2>Dein Monat</h2><div class="karten">${posten('Gearbeitet', '', std(min) + ' Std.')}${Object.keys(GRUND).map(k => [GRUND[k][0], tage.reduce((x, e) => x + (e[2] === k ? e[1] : 0), 0)]).filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}${fest ? posten('Feiertage frei', '', std(fest) + ' Std.') : ''}<div class="summe"><span>Zusammen</span><span>${std(min + ohne + fest)} Std.</span></div></div>
-      <p>${Math.abs(d) < .3 ? `Genau deine ${std(ziel)} Std. im Monat` : d > 0 ? `<b>+${std(d)} Std.</b> aufs Stundenkonto` : vorbei ? `<b>−${std(-d)} Std.</b> vom Stundenkonto` : `Noch <b>${std(-d)}</b> bis zu deinen ${std(ziel)} Std. im Monat`}</p>
-      <p class="leise">${std(ziel)} Std. sind der Durchschnitt übers Jahr. In kurzen Monaten landest du auch bei voller Arbeitszeit etwas darunter, in langen darüber. Das Stundenkonto stimmt nur, wenn alle Zettel und freien Tage des Monats in der App sind.</p>`;
+      <p>${Math.abs(d) < .3 ? `Genau deine ${std(ziel)} Std. im Monat` : d > 0 ? `<b>+${std(d)} Std.</b> ${festerLohn() ? 'aufs Stundenkonto' : `über deinen ${std(ziel)} Std. im Monat`}` : vorbei ? `<b>−${std(-d)} Std.</b> ${festerLohn() ? 'vom Stundenkonto' : `unter deinen ${std(ziel)} Std. im Monat`}` : `Noch <b>${std(-d)}</b> bis zu deinen ${std(ziel)} Std. im Monat`}</p>
+      <p class="leise">${std(ziel)} Std. sind der Durchschnitt übers Jahr. In kurzen Monaten landest du auch bei voller Arbeitszeit etwas darunter, in langen darüber. Das stimmt nur, wenn alle Zettel und freien Tage des Monats in der App sind.</p>`;
   }
   function wochenliste(jahr, monat) {
     if (!wochenstd()) return '';
@@ -478,12 +480,61 @@
       ${ohne.length ? `<h2>Nicht gearbeitet</h2><div class="karten">${bloecke(ohne).map(b => posten(b.n > 1 ? `${tagkurz(b.von)} – ${tagkurz(b.bis)}` : tagkurz(b.von), GRUND[b.g][0] + (b.n > 1 ? `, ${b.n} Tage` : ''), wochenstd() ? std(b.min) + ' Std.' : '–')).join('')}</div>` : ''}
       ${monatsstand(jahr, monat, alles, ohne, fest)}
       ${art.sa + art.so + art.ft + art.na ? `<h2>Wochenende${art.na ? ', Feiertage und Nacht' : ' und Feiertage'}</h2><div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft], ['Nacht', art.na]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div><p class="leise">Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag.</p>` : ''}
-      ${wochenliste(jahr, monat)}${lohnliste(alles, art, frei)}
+      ${wochenliste(jahr, monat)}${lohnliste(alles, art, frei, fest)}
+      <button class="neben" data-akt="abrechnung">Abrechnung prüfen</button>
       ${feste.length ? `<h2>Feiertage in NRW</h2><div class="karten">${feste.map(([ms, n]) => posten(n, '', TAGE[(new Date(ms).getUTCDay() + 6) % 7].slice(0, 2) + ' ' + kurz(ms))).join('')}</div>` : ''}`;
   }
 
+  /* ---------- Abrechnung prüfen ---------- */
+  async function pruefeAbrechnung(bytes, passwort) {
+    try { ansicht = { art: 'abrechnung', a: await Abrechnung.lesen(bytes, passwort) }; }
+    catch (e) {
+      ansicht = { art: 'abrechnung', bytes: e.message === 'passwort' ? bytes : null, fehler: { passwort: passwort ? 'Das Passwort stimmt nicht.' : '', verschluesselung: 'Diese Art Passwortschutz kann die App nicht öffnen.', unbekannt: 'Darin habe ich keine Abrechnung erkannt. Die App kann nur Abrechnungen lesen, die so aufgebaut sind wie die von LeViva, und keine Fotos oder Scans.' }[e.message] ?? 'Die Datei lässt sich nicht lesen.' };
+    }
+    zeige(); const f = $('#pw'); if (f) f.focus();
+  }
+  // Was die App für einen Monat kennt, je Tag: gearbeitete Minuten und freie Minuten mit Grund
+  function monatstage(jahr, monat) {
+    const tage = new Map(), art = { ...LEERART };
+    for (let t = Date.UTC(jahr, monat, 1); new Date(t).getUTCMonth() === monat; t += TAG) {
+      const mo = montag(t), i = (t - mo) / TAG, e = { t, min: 0, zettel: false, grund: grundAm(t) ? GRUND[grundAm(t)][0] : feiertag(t) && i < 5 ? 'Feiertag frei' : '' };
+      for (const z of daten.zettel) if (z.mo === mo && z.tage[i]) { e.zettel = true; e.min += rechne(z.tage[i]).min; const b = besondere(mo, i, z.tage[i]); for (const k in art) art[k] += b[k]; }
+      e.frei = e.grund ? tagesrest(mo, i) : 0; tage.set(new Date(t).getUTCDate(), e);
+    }
+    return { tage, art };
+  }
+  const deut = (z, st = 2) => z.toLocaleString('de-DE', { minimumFractionDigits: st, maximumFractionDigits: st });
+  function vAbrechnung() {
+    const kopf = `<div class="kopf"><button class="link zurueck" data-akt="monatauf">${LINKS}Monat</button></div>`, a = ansicht.a, l = daten.lohn;
+    const geheim = '<p class="leise">Die App liest die Datei nur auf diesem Gerät. Datei und Passwort werden nicht gespeichert.</p>';
+    if (!a) return kopf + `<h1>Abrechnung prüfen</h1>${ansicht.bytes ? `<div class="karten feld"><label>Passwort der PDF<input type="password" id="pw" autocomplete="off"></label><p class="fehler">${ansicht.fehler || ''}</p><button class="haupt" data-akt="pwoeffnen">Öffnen</button></div>` : `<p class="hinweis">${ansicht.fehler}</p><button class="haupt" data-akt="abrechnung">Andere Datei wählen</button>`}${geheim}`;
+    const { tage, art } = monatstage(a.jahr, a.monat), liste = [...tage.values()], da = liste.some(e => e.zettel || grundAm(e.t));
+    const vz = d => `<span class="${d < 0 ? 'minus' : 'mehr'}">${d < 0 ? '−' : '+'}${deut(Math.abs(d))}</span>`, ok = '<span class="gleich">stimmt</span>';
+    const anders = []; let app = 0;
+    for (const [nr, e] of tage) {
+      const p = a.tage.get(nr), soll = (e.min + e.frei) / 60; app += soll;
+      if (typeof p === 'string' ? e.min || (soll && !a.freiBezahlt) : Math.abs((p || 0) - soll) > .009) anders.push([e, p, soll]);
+    }
+    const stund = p => typeof p === 'string' ? `„${esc(p)}“` : p ? deut(p) + ' Std.' : 'nichts';
+    const vergleich = (name, x, y) => posten(name, `App: ${deut(x)} · Abrechnung: ${deut(y)}`, Math.abs(x - y) < .009 ? ok : vz(y - x));
+    const zeile = (name, m, x) => m || x ? vergleich(name, m / 60, x ? x.stunden : 0) : '';
+    const eigen = zahl(l.stunde), basis = zahl(l.basis) || eigen, neu = [['stunde', a.stundenlohn], ['basis', a.grundlohn], ['so', a.prozent.so], ['ft', a.prozent.ft], ['na', a.prozent.na]].filter(([k, v]) => v && zahl(l[k]) !== v);
+    const fixzuwenig = festerLohn() && a.stunden < wochenstd() * 260 / 60 - .02, rechen = a.arten.filter(x => !x.stimmt);
+    return kopf + `<h1>Abrechnung ${MONATE[a.monat]} ${a.jahr}</h1>
+      ${!da ? `<p class="hinweis">Für ${MONATE[a.monat]} sind noch keine Zettel in der App. Vergleichen kann sie deshalb nur den Lohn. Die Stunden je Tag stehen unten.</p>`
+        : anders.length ? `<p class="hinweis"><b>${anders.length === 1 ? '1 Tag weicht ab.' : anders.length + ' Tage weichen ab.'}</b> Prüfe zuerst, ob alle Zettel und freien Tage in der App sind.</p>` : '<p class="hinweis gut"><b>Alle Tage stimmen überein.</b></p>'}
+      ${fixzuwenig ? `<p class="hinweis">Bezahlt wurden <b>${deut(a.stunden)} Std.</b>, nicht die festen ${std(wochenstd() * 260)}. Schau in deinen Vertrag oder frag nach.<span class="wahlzeile"><button class="link" data-akt="nachstunden">App auf echte Stunden umstellen</button></span></p>` : ''}
+      ${da ? `${anders.length ? `<h2>Abweichende Tage</h2><div class="karten">${anders.map(([e, p, s]) => posten(tagkurz(e.t), `App: ${s ? deut(s) + ' Std.' : 'nichts'}${e.grund && e.frei ? ' (' + e.grund + ')' : ''} · Abrechnung: ${stund(p)}`, vz((typeof p === 'number' ? p : 0) - s))).join('')}</div>${anders.some(x => typeof x[1] === 'string') ? '<p class="leise">Buchstaben wie „FE“ sind Kürzel der Firma für Tage ohne bezahlte Stunden. Frag nach, was sie bedeuten.</p>' : ''}` : ''}
+      <h2>Stunden</h2><div class="karten">${vergleich('Gesamt', app, a.stunden)}${zeile('Sonntag', zahl(l.so) ? art.zso : art.so, a.so)}${zeile('Feiertag', zahl(l.ft) ? art.zft : art.ft, a.ft)}${zeile('Nacht', art.zna, a.na)}${a.konto === undefined ? '' : posten('Stundenkonto', 'Stand laut Abrechnung', deut(a.konto))}</div>` : ''}
+      <h2>Lohn laut Abrechnung</h2><div class="karten">${a.arten.map(x => posten(esc(x.name), x.stunden ? `${deut(x.stunden)} Std. × ${euro(x.preis)}${x.stimmt ? '' : '<br><span class="minus">Ergibt nach App ' + euro(Math.round(x.stunden * x.preis * 100) / 100) + '</span>'}` : '', euro(x.brutto))).join('')}<div class="summe"><span>Brutto</span><span>${euro(a.arten.reduce((x, y) => x + y.brutto, 0))}</span></div></div>
+      <p class="leise">${rechen.length ? 'Mindestens eine Zeile ist nicht richtig ausgerechnet.' : 'Alle Zeilen sind richtig ausgerechnet.'} Steuern und Netto prüft die App nicht.</p>
+      ${a.stundenlohn ? `<h2>Deine Lohnwerte</h2><div class="karten">${[['Stundenlohn', eigen, a.stundenlohn, euro], ['Grundlohn für Zuschläge', basis, a.grundlohn, euro], ['Zuschlag Sonntag', zahl(l.so), a.prozent.so, x => x + ' %'], ['Zuschlag Feiertag', zahl(l.ft), a.prozent.ft, x => x + ' %'], ['Zuschlag Nacht', zahl(l.na), a.prozent.na, x => x + ' %']].filter(x => x[2]).map(([n, x, y, f]) => posten(n, `App: ${x ? f(x) : 'leer'} · Abrechnung: ${f(y)}`, x === y ? ok : '<span class="minus">anders</span>')).join('')}</div>${neu.length ? '<button class="haupt" data-akt="uebernimm">Werte der Abrechnung übernehmen</button>' : ''}` : ''}
+      ${da ? '' : `<h2>Stunden je Tag laut Abrechnung</h2><div class="karten">${[...a.tage].filter(x => x[1]).map(([nr, p]) => posten(tagkurz(Date.UTC(a.jahr, a.monat, nr)), '', stund(p))).join('')}<div class="summe"><span>Gesamt</span><span>${deut(a.stunden)} Std.</span></div></div>`}
+      <button class="neben" data-akt="abrechnung">Andere Abrechnung wählen</button>${geheim}`;
+  }
+
   const monatstext = () => wochenstd() ? `${glatt(wochenstd() * 60)} Std. pro Woche sind im Schnitt ${std(wochenstd() * 260)} Std. im Monat.` : '';
-  const lohnfehler = () => zahl(daten.lohn.woche) > 60 ? 'Bitte die Stunden pro Woche eintragen, nicht pro Monat.' : zahl(daten.lohn.na) && (daten.lohn.nv || '23:00') === (daten.lohn.nb || '06:00') ? 'Beginn und Ende der Nacht sind gleich.' : ['woche', 'stunde', 'so', 'ft', 'na'].some(k => String(daten.lohn[k] ?? '').trim() && zahl(daten.lohn[k]) === null) ? 'Bitte nur Zahlen eintragen, zum Beispiel 7,5.' : '';
+  const lohnfehler = () => zahl(daten.lohn.woche) > 60 ? 'Bitte die Stunden pro Woche eintragen, nicht pro Monat.' : zahl(daten.lohn.na) && (daten.lohn.nv || '23:00') === (daten.lohn.nb || '06:00') ? 'Beginn und Ende der Nacht sind gleich.' : ['woche', 'stunde', 'basis', 'so', 'ft', 'na'].some(k => String(daten.lohn[k] ?? '').trim() && zahl(daten.lohn[k]) === null) ? 'Bitte nur Zahlen eintragen, zum Beispiel 7,5.' : '';
 
   function vEinrichten() {
     const v = localStorage.getItem('sz.vorlage');
@@ -493,8 +544,9 @@
       <h2>${punkt(daten.name.trim())}Dein Name</h2><div class="karten feld"><label>So steht er auf dem Stundenzettel<input type="text" data-feld="name" value="${esc(daten.name)}" autocomplete="name"></label></div>
       <h2>${punkt(daten.sig)}Deine Unterschrift</h2><div class="karten feld">${daten.sig ? '<div class="klein"><canvas></canvas></div>' : ''}<button class="${daten.sig ? 'neben' : 'haupt'}" data-akt="ich">${daten.sig ? 'Neu unterschreiben' : 'Unterschreiben'}</button></div>
       <h2>Lohn und Arbeitszeit</h2><div class="karten feld"><p class="leise">Freiwillig, für Plus- und Minusstunden und die Lohnschätzung im Monat. Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät.</p>
-      <div class="paar">${[['woche', 'Stunden pro Woche'], ['stunde', 'Stundenlohn in €'], ['so', 'Zuschlag Sonntag in %'], ['ft', 'Zuschlag Feiertag in %']].map(([k, n]) => `<label>${n}<input type="text" inputmode="decimal" data-lohn="${k}" value="${esc(daten.lohn[k])}" autocomplete="off"></label>`).join('')}</div>
-      <div class="paar drei"><label>Nacht in %<input type="text" inputmode="decimal" data-lohn="na" value="${esc(daten.lohn.na)}" autocomplete="off"></label><label>Nacht von<input type="time" data-lohn="nv" value="${esc(daten.lohn.nv || '23:00')}"></label><label>Nacht bis<input type="time" data-lohn="nb" value="${esc(daten.lohn.nb || '06:00')}"></label></div><p class="leise">Den Nachtzuschlag nur ausfüllen, wenn du einen bekommst.</p>
+      <div class="paar">${[['woche', 'Stunden pro Woche'], ['stunde', 'Stundenlohn in €'], ['basis', 'Grundlohn in €'], ['so', 'Zuschlag Sonntag in %'], ['ft', 'Zuschlag Feiertag in %'], ['na', 'Zuschlag Nacht in %']].map(([k, n]) => `<label>${n}<input type="text" inputmode="decimal" data-lohn="${k}" value="${esc(daten.lohn[k])}" autocomplete="off"></label>`).join('')}</div>
+      <div class="paar"><label>Nacht von<input type="time" data-lohn="nv" value="${esc(daten.lohn.nv || '23:00')}"></label><label>Nacht bis<input type="time" data-lohn="nb" value="${esc(daten.lohn.nb || '06:00')}"></label></div><p class="leise">Grundlohn: der Lohn ohne Zulage, er steht auf der Abrechnung. Zuschläge gibt es oft nur darauf. Den Nachtzuschlag nur ausfüllen, wenn du einen bekommst.</p>
+      <p class="leise">Was bekommst du jeden Monat bezahlt?</p><div class="wahl zwei" role="group" aria-label="Bezahlung"><button data-akt="lohnart" data-k="" class="g-ohne" aria-pressed="${daten.lohn.art !== 'stunden'}">Feste Stunden</button><button data-akt="lohnart" data-k="stunden" class="g-ohne" aria-pressed="${daten.lohn.art === 'stunden'}">Echte Stunden</button></div>
       <p class="leise" id="monatstext">${monatstext()}</p><p class="fehler" id="lohnfehler">${lohnfehler()}</p></div>
       <h2>Sicherung</h2><div class="karten feld"><p class="leise">Speichert Zettel, freie Tage, Unternehmen, Vorlage, Name, Lohnangaben und deine Unterschrift in einer Datei. Kundenunterschriften sind nicht dabei. Gib die Datei nicht weiter.</p>
       <p class="leise">${daten.gesichert ? `Letzte Sicherung: <b>${datum(daten.gesichert)}</b>` : 'Du hast noch keine Sicherung.'} Am sichersten liegt sie in iCloud Drive, nicht nur auf dem iPhone.</p>
@@ -630,6 +682,17 @@
     },
     teile() { const z = zettel(), p = problem(z); if (p) { melde(p); return; } teilen([z]); },
     alle() { teilen(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
+    abrechnung() { $('#abrechnung').click(); },
+    pwoeffnen() { const p = $('#pw').value; if (p) pruefeAbrechnung(ansicht.bytes, p); },
+    monatauf() { const a = ansicht.a; if (a) { ansicht = { art: 'monat', jahr: a.jahr, monat: a.monat }; zeige(); } else tu.monat(); },
+    lohnart(b) { daten.lohn.art = b.dataset.k; speichern(); zeige(false); },
+    nachstunden() { daten.lohn.art = 'stunden'; speichern(); zeige(false); melde('Die App rechnet jetzt mit den echten Stunden.'); },
+    uebernimm() {
+      const a = ansicht.a, komma = z => String(z).replace('.', ','), l = daten.lohn;
+      l.stunde = a.stundenlohn.toFixed(2).replace('.', ','); l.basis = a.grundlohn.toFixed(2).replace('.', ',');
+      for (const k of ['so', 'ft', 'na']) if (a.prozent[k]) l[k] = komma(a.prozent[k]);
+      speichern(); zeige(false); melde('Übernommen.');
+    },
     vorlage() { $('#datei').click(); }, sichern, spaeter() { daten.spaeter = heute(); speichern(); zeige(false); melde('Ich erinnere dich in einer Woche wieder.'); }, updateSuchen, einlesen() { $('#sicherung').click(); }
   };
 
@@ -665,6 +728,8 @@
     zeige(false); melde('Vorlage geladen.');
   });
 
+  $('#abrechnung').addEventListener('change', async e => { const d = e.target.files[0]; e.target.value = ''; if (d) pruefeAbrechnung(new Uint8Array(await d.arrayBuffer()), ''); });
+  app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pw') tu.pwoeffnen(); });
   $('#sicherung').addEventListener('change', e => { const d = e.target.files[0]; e.target.value = ''; if (d) einlesen(d); });
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

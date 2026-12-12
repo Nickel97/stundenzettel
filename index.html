@@ -109,11 +109,16 @@ button{border:0;background:none;cursor:pointer;min-height:44px;touch-action:mani
 .hinweis .link{display:block;color:inherit;text-decoration:underline;padding:0;margin-bottom:-8px}
 
 .wahlzeile{display:flex;gap:24px}
+h1+.hinweis,h1+.karten{margin-top:16px}
+.karten label+.fehler:empty+.haupt{margin-top:14px}
+.hinweis.gut{background:var(--gruen-hell);color:var(--gruen)}
+.minus{color:var(--rot)}
+.gleich{color:var(--gruen)}
 
 /* Eingaben */
 label{display:block;font-size:14px;color:var(--leise)}
-input[type=text],input[type=time]{display:block;width:100%;min-width:0;height:50px;margin-top:5px;border:1.5px solid transparent;border-radius:13px;background:var(--grund);padding:0 14px;font-size:17px;color:var(--text);-webkit-appearance:none;appearance:none}
-input[type=text]:focus,input[type=time]:focus{outline:0;border-color:var(--blau)}
+input[type=text],input[type=password],input[type=time]{display:block;width:100%;min-width:0;height:50px;margin-top:5px;border:1.5px solid transparent;border-radius:13px;background:var(--grund);padding:0 14px;font-size:17px;color:var(--text);-webkit-appearance:none;appearance:none}
+input[type=text]:focus,input[type=password]:focus,input[type=time]:focus{outline:0;border-color:var(--blau)}
 input[type=time]{text-align:center;font-family:var(--rund);font-weight:600;font-variant-numeric:tabular-nums}
 input::-webkit-date-and-time-value{text-align:center}
 .feld{padding:14px 16px 16px}
@@ -130,6 +135,7 @@ input::-webkit-date-and-time-value{text-align:center}
 .fuenf [aria-pressed=true] span{color:inherit}
 .wahl{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:4px;margin:12px 0;padding:4px;border-radius:16px;background:var(--grund)}
 .wahl button{border-radius:12px;font-weight:600;font-size:16px;padding:0 4px;white-space:nowrap}
+.wahl.zwei{grid-template-columns:1fr 1fr}
 .freiliste{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:15px;font-weight:600}
 .freiliste i{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--g);margin-right:6px}
 .fuenf :disabled{opacity:.55;cursor:default}
@@ -149,8 +155,6 @@ input::-webkit-date-and-time-value{text-align:center}
 .feld .paar label{margin:0}
 .paar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
 .paar.mitweg{grid-template-columns:1fr 1fr 44px;align-items:end}
-.paar.drei{grid-template-columns:repeat(3,1fr)}
-.paar.drei input{padding-left:6px;padding-right:6px;text-align:center}
 .weg{min-height:50px;border-radius:14px;background:var(--grund);color:var(--rot);display:grid;place-items:center}
 .reihe{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
 .reihe button{font-size:15px}
@@ -198,7 +202,9 @@ canvas{display:block;width:100%;height:100%;touch-action:none;-webkit-user-selec
 <div id="meldung" role="status" aria-live="polite"></div>
 <input type="file" id="datei" accept="application/pdf,.pdf" hidden>
 <input type="file" id="sicherung" accept="application/json,.json" hidden>
+<input type="file" id="abrechnung" accept="application/pdf,.pdf" hidden>
 <script src="pdf.js"></script>
+<script src="abrechnung.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
