@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 13; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 14; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -270,6 +270,7 @@
 
   const bild = (d, g = 22) => `<svg width="${g}" height="${g}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const LINKS = bild('<path d="M15 5l-7 7 7 7"/>'), RECHTS = bild('<path d="M9 5l7 7-7 7"/>'), HAKEN = bild('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16);
+  const WEG = bild('<path d="M6 6l12 12M18 6L6 18"/>', 18);
   const punkt = ok => `<span class="punkt${ok ? ' ok' : ''}" aria-hidden="true">${ok ? HAKEN : ''}</span>`;
   const LEER = bild('<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.500A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500zM9 11h6M9 15h4"/>', 48).replace('stroke-width="2.2"', 'stroke-width="1.5"');
   // Große Zahl + sieben Säulen: Stunden aller Unternehmen je Wochentag
@@ -380,10 +381,10 @@
     return `<div class="tag${t ? ' ja' : ''}${i === 6 || feiertag(z.mo + i * TAG) ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender">${kurz(z.mo + i * TAG).slice(0, 2)}</span><b>${TAGE[i]}${feiertag(z.mo + i * TAG) ? `<small class="fest">${feiertag(z.mo + i * TAG)}</small>` : i > 4 ? '<small>Wochenende</small>' : ''}</b>
       ${t ? `<span class="std" id="std${i}">${r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.'}</span>` : '<span class="plus">Eintragen</span>'}</button>
       ${auf ? `<div class="taginhalt"><div class="paar"><label>Beginn<input type="time" data-tag="${i}" data-feld="von" value="${esc(t.von)}"></label><label>Ende<input type="time" data-tag="${i}" data-feld="bis" value="${esc(t.bis)}"></label></div>
-      ${t.p.map((p, j) => `<div class="paar"><label>${t.p.length > 1 ? j + 1 + '. ' : ''}Pause von<input type="time" data-tag="${i}" data-p="${j}" data-k="0" value="${esc(p[0])}"></label><label>bis<input type="time" data-tag="${i}" data-p="${j}" data-k="1" value="${esc(p[1])}"></label></div>`).join('')}
+      ${t.p.map((p, j) => `<div class="paar mitweg"><label>${t.p.length > 1 ? j + 1 + '. ' : ''}Pause von<input type="time" data-tag="${i}" data-p="${j}" data-k="0" value="${esc(p[0])}"></label><label>bis<input type="time" data-tag="${i}" data-p="${j}" data-k="1" value="${esc(p[1])}"></label><button class="weg" data-akt="pauseweg" data-i="${i}" data-j="${j}" aria-label="${t.p.length > 1 ? j + 1 + '. ' : ''}Pause entfernen">${WEG}</button></div>`).join('')}
       <label>Sonstiges<input type="text" data-tag="${i}" data-feld="sonst" value="${esc(t.sonst)}" autocomplete="off"></label>
       <p class="fehler" id="fehler${i}">${esc(r.fehler)}</p><p class="pause" id="hinweis${i}">${pausenhinweis(t)}</p>
-      <div class="reihe">${t.p.length < 2 ? `<button class="link" data-akt="pause" data-i="${i}">Pause hinzufügen</button>` : `<button class="link" data-akt="pauseweg" data-i="${i}">2. Pause entfernen</button>`}<button class="link rot" data-akt="tagweg" data-i="${i}">Tag entfernen</button></div></div>` : ''}</div>`;
+      <div class="reihe">${t.p.length < 2 ? `<button class="link" data-akt="pause" data-i="${i}">Pause hinzufügen</button>` : '<span></span>'}<button class="link rot" data-akt="tagweg" data-i="${i}">Tag entfernen</button></div></div>` : ''}</div>`;
   }
 
   function vPruefen() {
@@ -580,7 +581,7 @@
     },
     tagweg(b) { zettel().tage[b.dataset.i] = null; offen = -1; speichern(); zeige(false); },
     pause(b) { zettel().tage[b.dataset.i].p.push(['', '']); speichern(); zeige(false); },
-    pauseweg(b) { zettel().tage[b.dataset.i].p.pop(); speichern(); zeige(false); },
+    pauseweg(b) { zettel().tage[b.dataset.i].p.splice(b.dataset.j, 1); speichern(); zeige(false); },
     ichrein() {
       const z = zettel();
       if (!daten.sig) { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); return; }
