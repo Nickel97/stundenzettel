@@ -25,7 +25,7 @@ body{margin:0;background:var(--grund);color:var(--text);font:17px/1.4 -apple-sys
 h1{font:700 30px/1.15 var(--rund);margin:0;overflow-wrap:anywhere}
 h2{font:700 19px/1.3 var(--rund);margin:28px 0 10px;display:flex;align-items:center;gap:8px}
 p{margin:8px 0}
-button,input{font:inherit;color:inherit}
+button,input,textarea{font:inherit;color:inherit}
 button{border:0;background:none;cursor:pointer;min-height:44px;touch-action:manipulation}
 :focus-visible{outline:3px solid var(--tuerkis);outline-offset:2px}
 .leise{color:var(--leise);font-size:15px}
@@ -118,8 +118,17 @@ h1+.hinweis,h1+.karten{margin-top:16px}
 
 /* Eingaben */
 label{display:block;font-size:14px;color:var(--leise)}
-input[type=text],input[type=password],input[type=time]{display:block;width:100%;min-width:0;height:50px;margin-top:5px;border:1.5px solid transparent;border-radius:13px;background:var(--grund);padding:0 14px;font-size:17px;color:var(--text);-webkit-appearance:none;appearance:none}
-input[type=text]:focus,input[type=password]:focus,input[type=time]:focus{outline:0;border-color:var(--blau)}
+input[type=text],input[type=tel],input[type=password],input[type=time],textarea{display:block;width:100%;min-width:0;height:50px;margin-top:5px;border:1.5px solid transparent;border-radius:13px;background:var(--grund);padding:0 14px;font-size:17px;color:var(--text);-webkit-appearance:none;appearance:none}
+textarea{height:auto!important;padding:12px 14px!important;resize:vertical}
+::placeholder{color:var(--leise);opacity:.8}
+input#suche{background:var(--flaeche);box-shadow:var(--schatten);margin:14px 0 16px}
+.feld label+.link{margin:8px 0 -8px -4px}
+a.neben{text-decoration:none}
+.doppelt{display:flex;gap:10px}
+.doppelt .neben{margin:0}
+.nummer{flex:none;align-self:flex-start;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--blau);color:var(--auf-blau);font:700 16px/1 var(--rund)}
+.anleitung+.leise{margin:16px 0}
+input:focus,textarea:focus{outline:0;border-color:var(--blau)}
 input[type=time]{text-align:center;font-family:var(--rund);font-weight:600;font-variant-numeric:tabular-nums}
 input::-webkit-date-and-time-value{text-align:center}
 .feld{padding:14px 16px 16px}
@@ -195,7 +204,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none;-webkit-user-selec
 /* Leiste unten */
 #tabs{position:fixed;left:0;right:0;bottom:0;z-index:2;background:var(--flaeche);border-top:1px solid var(--linie);padding:6px 16px calc(env(safe-area-inset-bottom) + 4px)}
 #tabs[hidden]{display:none}
-#tabs div{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr)}
+#tabs div{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
 #tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--leise);min-height:52px;justify-content:center}
 #tabs button[aria-current]{color:var(--blau)}
 #meldung{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 20px);max-width:528px;margin:0 auto;background:var(--text);color:var(--grund);padding:14px 16px;border-radius:16px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:4}
@@ -209,6 +218,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none;-webkit-user-selec
 <nav id="tabs" aria-label="Bereiche" hidden><div>
 <button data-akt="woche"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Woche</button>
 <button data-akt="monat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg>Monat</button>
+<button data-akt="firmen"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6.5A1.5 1.5 0 0 1 5.5 5h7A1.5 1.5 0 0 1 14 6.5V20M14 10h4.5a1.5 1.5 0 0 1 1.5 1.5V20M2.5 20h19M7.500 9h3M7.500 12.500h3M7.500 16h3"/></svg>Unternehmen</button>
 <button data-akt="einrichten"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>Einrichten</button>
 </div></nav>
 <div id="meldung" role="status" aria-live="polite"></div>
@@ -217,6 +227,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none;-webkit-user-selec
 <input type="file" id="abrechnung" accept="application/pdf,.pdf" hidden>
 <script src="pdf.js"></script>
 <script src="abrechnung.js"></script>
+<script src="tabelle.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 18; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 19; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -9,7 +9,7 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, z => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[z]));
 
   /* ---------- Speicher (nur auf diesem Gerät) ---------- */
-  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [], abgelehnt: [], ausgleich: [], geprueft: {} }; // ohne (kein Einsatz), urlaub, krank, abgelehnt (unbezahlt), ausgleich (frei für Wochenendarbeit): freie Tage (ms); geprueft: '2026-11' → { am, konto (Stunden laut Abrechnung), anders (abweichende Tage) }; lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
+  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [], abgelehnt: [], ausgleich: [], geprueft: {}, infos: [], begruesst: false }; // infos: je Unternehmen { name, person, tel, adresse, treff }; // ohne (kein Einsatz), urlaub, krank, abgelehnt (unbezahlt), ausgleich (frei für Wochenendarbeit): freie Tage (ms); geprueft: '2026-11' → { am, konto (Stunden laut Abrechnung), anders (abweichende Tage) }; lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
   try { daten = Object.assign(daten, JSON.parse(localStorage.getItem('sz.daten') || '{}')); } catch (e) { /* leer starten */ }
   function speichern() {
     try { localStorage.setItem('sz.daten', JSON.stringify(daten)); return true; }
@@ -195,21 +195,25 @@
     });
     return new File([bytes], dateiname(z), { type: 'application/pdf' });
   }
+  // Über das Teilen-Menü weitergeben, sonst herunterladen; false = abgebrochen
+  async function ausgeben(dateien) {
+    if (navigator.canShare && navigator.canShare({ files: dateien })) {
+      teiltGerade = true;
+      try { await navigator.share({ files: dateien }); return true; }
+      catch (e) { if (e.name === 'AbortError') return false; }
+      finally { teiltGerade = false; }
+    }
+    for (const d of dateien) {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(d); a.download = d.name;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+    return true;
+  }
   async function teilen(liste) {
     if (!vorlage()) { ansicht = { art: 'einrichten' }; zeige(); melde('Bitte zuerst deine Vorlage laden.'); return; }
     let dateien;
     try { dateien = liste.map(alsDatei); } catch (e) { melde(e.message); return; }
-    let geteilt = false;
-    if (navigator.canShare && navigator.canShare({ files: dateien })) {
-      teiltGerade = true;
-      try { await navigator.share({ files: dateien }); geteilt = true; }
-      catch (e) { if (e.name === 'AbortError') return; }
-      finally { teiltGerade = false; }
-    }
-    if (!geteilt) for (const d of dateien) {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(d); a.download = d.name;
-      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    }
+    if (!await ausgeben(dateien)) return;
     // Fremde Unterschriften bleiben nur so lange in der App, bis das PDF wirklich angekommen ist.
     const signiert = liste.filter(bereit);
     if (signiert.length) {
@@ -236,20 +240,25 @@
     if (!daten.zettel.some(z => z.tage.some(Boolean)) || (daten.spaeter && heute() < daten.spaeter + 7 * TAG)) return false;
     return !daten.gesichert || heute() > daten.gesichert + 30 * TAG;
   }
-  function gesichert() { daten.gesichert = heute(); delete daten.spaeter; speichern(); zeige(false); melde('Sicherung erstellt.'); }
-  async function sichern() {
+  function gesichert() { daten.gesichert = heute(); delete daten.spaeter; speichern(); ansicht = ansicht.zurueck || { art: 'einrichten' }; zeige(); melde('Sicherung erstellt.'); }
+  const alsB64 = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode.apply(null, b.subarray(i, i + 8192)); return btoa(s); };
+  const ausB64 = t => Uint8Array.from(atob(t), z => z.charCodeAt(0));
+  // Aus dem Passwort wird ein AES-256-Schlüssel; das Passwort selbst wird nirgends gespeichert
+  async function schluesselAus(passwort, salz, runden) {
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(passwort.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: salz, iterations: runden }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function schuetze(klartext, passwort) {
+    const salz = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12)), runden = 600000;
+    const inhalt = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await schluesselAus(passwort, salz, runden), new TextEncoder().encode(klartext));
+    return JSON.stringify({ app: 'stundenzettel', version: 2, geschuetzt: { salz: alsB64(salz), iv: alsB64(iv), runden, inhalt: alsB64(new Uint8Array(inhalt)) } });
+  }
+  async function sichern(passwort) {
     const ohne = daten.zettel.map(z => ({ ...z, sigK: z.geteilt && z.sigK ? { datum: z.sigK.datum } : null })); // fremde Unterschriften nie mitsichern
-    const d = new Date(), name = `Stundenzettel-Sicherung_${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}.json`;
-    const datei = new File([JSON.stringify({ app: 'stundenzettel', version: 1, daten: { ...daten, zettel: ohne, gesichert: heute(), spaeter: undefined }, vorlage: localStorage.getItem('sz.vorlage') })], name, { type: 'application/json' });
-    if (navigator.canShare && navigator.canShare({ files: [datei] })) {
-      teiltGerade = true;
-      try { await navigator.share({ files: [datei] }); gesichert(); return; }
-      catch (e) { if (e.name === 'AbortError') return; }
-      finally { teiltGerade = false; }
-    }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(datei); a.download = name;
-    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    gesichert();
+    const d = new Date(), name = `Stundenzettel-Sicherung_${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}${passwort ? '_mit-Passwort' : ''}.json`;
+    let inhalt = JSON.stringify({ app: 'stundenzettel', version: 1, daten: { ...daten, zettel: ohne, gesichert: heute(), spaeter: undefined }, vorlage: localStorage.getItem('sz.vorlage') });
+    if (passwort) try { inhalt = await schuetze(inhalt, passwort); } catch (e) { melde('Das Verschlüsseln hat nicht geklappt. Es wurde nichts gespeichert.'); return; }
+    if (await ausgeben([new File([inhalt], name, { type: 'application/json' })])) gesichert();
   }
   // Eingelesenes streng prüfen, damit eine kaputte Datei die App nicht beschädigt
   function pruefe(d) {
@@ -261,17 +270,30 @@
       sigM: z.sigM && tag(z.sigM.datum) && strich(z.sigM.s) ? { datum: z.sigM.datum, s: z.sigM.s } : null,
       sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true, fertigAm: tag(z.fertigAm) || undefined
     }));
-    return { name: text(d.name), gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'basis', 'so', 'ft', 'na'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), art: d.lohn && d.lohn.art === 'stunden' ? 'stunden' : '', nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), geprueft: Object.fromEntries(Object.entries(d.geprueft || {}).filter(([k, g]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && g && Number.isInteger(g.am)).map(([k, g]) => [k, { am: g.am, konto: Number.isFinite(g.konto) ? g.konto : undefined, anders: Number.isInteger(g.anders) ? g.anders : undefined }])), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel };
+    return { name: text(d.name), gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'basis', 'so', 'ft', 'na'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), art: d.lohn && d.lohn.art === 'stunden' ? 'stunden' : '', nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), geprueft: Object.fromEntries(Object.entries(d.geprueft || {}).filter(([k, g]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && g && Number.isInteger(g.am)).map(([k, g]) => [k, { am: g.am, konto: Number.isFinite(g.konto) ? g.konto : undefined, anders: Number.isInteger(g.anders) ? g.anders : undefined }])), begruesst: true, infos: (Array.isArray(d.infos) ? d.infos : []).filter(k => k && text(k.name).trim()).map(k => ({ name: text(k.name).trim(), person: text(k.person), tel: text(k.tel), adresse: text(k.adresse), treff: typeof k.treff === 'string' ? k.treff.slice(0, 1000) : '' })), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel };
   }
   async function einlesen(datei) {
+    let j;
+    try { j = JSON.parse(await datei.text()); if (j.app !== 'stundenzettel') throw 0; } catch (e) { melde('Das ist keine gültige Stundenzettel-Sicherung.'); return; }
+    if (j.geschuetzt) { ansicht = { art: 'entsperren', g: j.geschuetzt, fehler: '' }; zeige(); $('#pw').focus(); } else uebernehmen(j);
+  }
+  async function entsperren(passwort) {
+    const meine = ansicht, g = ansicht.g; let j;
+    try {
+      if (!Number.isInteger(g.runden) || g.runden < 1e5 || g.runden > 5e6) throw 0;
+      const k = await schluesselAus(passwort, ausB64(g.salz), g.runden), b = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: ausB64(g.iv) }, k, ausB64(g.inhalt));
+      j = JSON.parse(new TextDecoder().decode(b));
+    } catch (e) { if (ansicht === meine) { ansicht.fehler = 'Das Passwort stimmt nicht, oder die Datei ist beschädigt.'; zeige(false); $('#pw').focus(); } return; }
+    if (ansicht === meine) { ansicht = { art: 'einrichten' }; zeige(); uebernehmen(j); }
+  }
+  function uebernehmen(j) {
     let neu, v;
     try {
-      const j = JSON.parse(await datei.text()); if (j.app !== 'stundenzettel') throw 0;
       neu = pruefe(j.daten); v = typeof j.vorlage === 'string' && StundenzettelPDF.vorlagePasst(Uint8Array.from(atob(j.vorlage), z => z.charCodeAt(0))) ? j.vorlage : null;
     } catch (e) { melde('Das ist keine gültige Stundenzettel-Sicherung.'); return; }
     const wartet = daten.zettel.filter(bereit).length;
     if (!confirm(`Sicherung mit ${neu.zettel.length === 1 ? '1 Zettel' : neu.zettel.length + ' Zetteln'} einlesen? Alles, was jetzt in der App steht, wird dadurch ersetzt.${wartet ? '\n\nAchtung: ' + (wartet === 1 ? '1 unterschriebener Zettel ist' : wartet + ' unterschriebene Zettel sind') + ' noch nicht verschickt. Die Kundenunterschrift geht dabei verloren.' : ''}`)) return;
-    const alt = daten; daten = neu;
+    const alt = daten; daten = neu; ansicht = { art: 'einrichten' };
     if (!speichern()) { daten = alt; return; }
     if (v) try { localStorage.setItem('sz.vorlage', v); } catch (e) { /* Vorlage dann von Hand laden */ }
     zeige(); melde('Sicherung eingelesen.');
@@ -295,8 +317,8 @@
   const zettel = () => daten.zettel.find(z => z.id === ansicht.id);
 
   function zeige(oben) {
-    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, monat: vMonat, abrechnung: vAbrechnung }[ansicht.art]();
-    const tabs = ['woche', 'monat', 'einrichten'].includes(ansicht.art);
+    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
+    const tabs = ['woche', 'monat', 'firmen', 'einrichten'].includes(ansicht.art);
     $('#tabs').hidden = !tabs; app.classList.toggle('mit-tabs', tabs);
     document.querySelectorAll('#tabs button').forEach(b => b.dataset.akt === ansicht.art ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     if (oben !== false) { window.scrollTo(0, 0); app.classList.remove('neu'); void app.offsetWidth; app.classList.add('neu'); }
@@ -404,7 +426,7 @@
   function vZettel() {
     const z = zettel(), w = kw(z.mo);
     const kopf = `<div class="kopf"><button class="link zurueck" data-akt="woche">${LINKS}KW ${w.nr}</button><button class="link rot" data-akt="loeschen">Löschen</button></div>`;
-    if (z.sigK) return kopf + `<h1>${esc(z.kunde)}</h1><p class="leise">${esc(z.ort)}</p>${tabelle(z)}
+    if (z.sigK) return kopf + `<h1>${esc(z.kunde)}</h1><p class="leise">${esc(z.ort)}</p>${tabelle(z)}<button class="link" data-akt="firma">Telefon, Adresse und Treffpunkt</button>
       ${schritte(z)}
       ${z.geteilt ? '<p class="leise">Die Unterschrift des Kunden steht nur noch im PDF, nicht mehr in der App.</p>' : z.sigM ? `<button class="haupt" data-akt="teile">PDF sichern oder verschicken</button><p class="leise">Dateiname: ${esc(dateiname(z))}</p>` : '<button class="haupt" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
       <button class="neben" data-akt="aendern">Ändern</button>`;
@@ -416,7 +438,7 @@
       <h2>Kunde</h2>
       ${!z.kunde && bekannt.length ? `<div class="chips">${bekannt.slice(0, 12).map((k, i) => `<button data-akt="nimm" data-i="${i}">${esc(k.name)}${bekannt.filter(x => x.name === k.name).length > 1 && k.ort ? ', ' + esc(k.ort) : ''}</button>`).join('')}</div>` : ''}
       <div class="karten feld"><label>Name des Kunden<input type="text" data-feld="kunde" value="${esc(z.kunde)}" autocomplete="off"></label>
-      <label>Einsatzort<input type="text" data-feld="ort" value="${esc(z.ort)}" autocomplete="off"></label></div>
+      <label>Einsatzort<input type="text" data-feld="ort" value="${esc(z.ort)}" autocomplete="off"></label><button class="link" data-akt="firma">Telefon, Adresse und Treffpunkt</button></div>
       <h2>Arbeitstage</h2>
       <div class="karten">${z.tage.map((t, i) => vTag(z, t, i)).join('')}<div class="summe"><span>Gesamt</span><span id="gesamt">${std(summe(z))} Std.</span></div></div>
       <p class="leise">Deine Eingaben werden automatisch gespeichert.</p>
@@ -495,6 +517,94 @@
     return `<h2>Plus und Minus je Woche</h2><div class="karten">${wochen.map(w => posten('KW ' + kw(w.mo).nr, `${std(w.ist)} von ${glatt(soll(w.mo))} Std.${w.frei ? `<br>davon ${w.frei}` : ''}`, w.vorbei ? vz(w.ist - soll(w.mo)) : w.mo > heute() ? 'kommt noch' : 'läuft noch')).join('')}</div>
       <p class="leise">Feiertage von Montag bis Freitag und abgelehnte Einsätze senken das Soll. Wochen ohne Eintrag zählen nicht mit. Eine Woche gehört zu dem Monat, in dem ihr Donnerstag liegt.</p>`;
   }
+  /* ---------- Unternehmen: Infos und Suche ---------- */
+  const infoZu = name => daten.infos.find(k => k.name === name);
+  // Alle Unternehmen aus Zetteln, gemerkten Kunden und Infos, das zuletzt besuchte zuerst
+  function unternehmen() {
+    const m = new Map(), hol = n => { if (!m.has(n)) m.set(n, { name: n, orte: new Set(), zettel: [], min: 0, tage: new Set() }); return m.get(n); };
+    for (const z of [...daten.zettel].sort((x, y) => y.mo - x.mo)) {
+      const n = z.kunde.trim(); if (!n) continue;
+      const f = hol(n); f.zettel.push(z); f.min += summe(z); if (z.ort.trim()) f.orte.add(z.ort.trim());
+      z.tage.forEach((x, i) => { if (x && rechne(x).min) f.tage.add(z.mo + i * TAG); });
+    }
+    for (const k of daten.kunden) { const f = hol(k.name); if (k.ort) f.orte.add(k.ort); }
+    for (const k of daten.infos) hol(k.name);
+    return [...m.values()].map(f => ({ ...f, info: infoZu(f.name) || {}, letzte: f.zettel.length ? f.zettel[0].mo : 0 })).sort((x, y) => y.letzte - x.letzte || x.name.localeCompare(y.name, 'de'));
+  }
+  let suche = '';
+  function firmenliste() {
+    const worte = suche.toLowerCase().split(/\s+/).filter(Boolean), alle = unternehmen();
+    const l = alle.filter(f => { const text = [f.name, ...f.orte, f.info.person, f.info.adresse, f.info.treff].join(' ').toLowerCase(); return worte.every(w => text.includes(w)); });
+    return l.length ? `<div class="karten">${l.map(f => `<button class="zeile" data-akt="firma" data-name="${esc(f.name)}"><span class="mitte"><b>${esc(f.name)}</b><span class="leise">${[[...f.orte].slice(0, 2).map(esc).join(', '), f.zettel.length ? `${f.zettel.length} Zettel, ${std(f.min)} Std.` : 'noch kein Zettel'].filter(Boolean).join(' · ')}</span></span>${RECHTS}</button>`).join('')}</div>`
+      : `<div class="leer">${LEER}<b>${alle.length ? 'Nichts gefunden' : 'Noch keine Unternehmen'}</b><p class="leise">${alle.length ? 'Versuch es mit einem anderen Wort.' : 'Sie erscheinen hier, sobald du einen Stundenzettel anlegst.'}</p></div>`;
+  }
+  const vFirmen = () => `<h1 style="padding-top:8px">Unternehmen</h1><input type="text" id="suche" value="${esc(suche)}" placeholder="Name, Ort oder Ansprechpartner" aria-label="Unternehmen suchen" autocomplete="off" enterkeyhint="search"><div id="firmenliste">${firmenliste()}</div>`;
+  function firmenknoepfe(f) {
+    const tel = (f.info.tel || '').replace(/[^\d+]/g, ''), ort = (f.info.adresse || '').trim() || [...f.orte][0] || '';
+    return `${tel.length > 2 ? `<a class="neben" href="tel:${tel}">Anrufen</a>` : ''}${ort ? `<a class="neben" href="https://maps.apple.com/?q=${encodeURIComponent(ort)}" target="_blank" rel="noopener">In Karten öffnen</a>` : ''}`;
+  }
+  const firma = () => unternehmen().find(f => f.name === ansicht.name) || { name: ansicht.name, orte: new Set(), zettel: [], min: 0, tage: new Set(), info: {} };
+  function vFirma() {
+    const f = firma(), i = f.info, ort = [...f.orte][0] || '';
+    return `<div class="kopf"><button class="link zurueck" data-akt="firmazu">${LINKS}Zurück</button>${f.zettel.length ? '' : '<button class="link rot" data-akt="firmaweg">Entfernen</button>'}</div><h1>${esc(f.name)}</h1><p class="leise">${[...f.orte].map(esc).join(' · ')}</p>
+      <div class="doppelt" id="firmenknoepfe">${firmenknoepfe(f)}</div>
+      <h2>Infos</h2><div class="karten feld"><label>Ansprechpartner<input type="text" data-info="person" value="${esc(i.person)}" autocomplete="off"></label>
+      <label>Telefon<input type="tel" data-info="tel" value="${esc(i.tel)}" autocomplete="off"></label>
+      <label>Adresse<input type="text" data-info="adresse" value="${esc(i.adresse)}" placeholder="${esc(ort)}" autocomplete="off"></label>
+      <label>Treffpunkt und Notizen<textarea data-info="treff" rows="3" maxlength="1000">${esc(i.treff)}</textarea></label></div>
+      <p class="leise">Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät. Erst wenn du auf „In Karten öffnen“ tippst, bekommt Apple die Adresse.</p>
+      ${f.zettel.length ? `<h2>Alle Zettel</h2><div class="karten">${f.zettel.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="mitte"><b>KW ${kw(z.mo).nr}, ${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</b><span class="leise">${std(summe(z))} Std. · ${z.geteilt ? 'abgeschlossen' : fehlt(z)}</span></span>${RECHTS}</button>`).join('')}<div class="summe"><span>${f.tage.size === 1 ? '1 Tag' : f.tage.size + ' Tage'}</span><span>${std(f.min)} Std.</span></div></div>` : ''}`;
+  }
+
+  /* ---------- Listen: Monat und Jahr, auch für Excel ---------- */
+  // Alle gearbeiteten Schichten in einem Zeitraum, nach Datum und Beginn sortiert
+  const eintraege = (von, bis) => daten.zettel.flatMap(z => z.tage.flatMap((x, i) => {
+    const r = x && rechne(x), t = z.mo + i * TAG; return r && t >= von && t < bis && (r.min || x.sonst.trim()) ? [{ t, x, r, name: z.kunde.trim() || 'Ohne Namen', ort: z.ort.trim() }] : [];
+  })).sort((x, y) => x.t - y.t || (x.r.von ?? 0) - (y.r.von ?? 0));
+  const alsTabelle = (name, blaetter) => new File([Tabelle.erzeuge(blaetter)], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const alsStd = m => Math.round(m / 60 * 100) / 100, wochentag = t => TAGE[(t - montag(t)) / TAG], kopfzeile = l => l.map(kopf => ({ kopf }));
+  const uhren = e => e.r.von === undefined ? ['', ''] : [{ uhr: e.r.von }, { uhr: e.r.bis }];
+  function monatsblatt(jahr, monat) {
+    const von = Date.UTC(jahr, monat, 1), bis = Date.UTC(jahr, monat + 1, 1), l = eintraege(von, bis);
+    if (!l.length && !Object.keys(GRUND).some(k => daten[k].some(t => t >= von && t < bis))) return null;
+    const zeilen = [kopfzeile(['Datum', 'Tag', 'Unternehmen', 'Einsatzort', 'Beginn', 'Ende', 'Pause (Std.)', 'Stunden', 'Bemerkung'])];
+    for (let t = von; t < bis; t += TAG) {
+      const da = l.filter(e => e.t === t), fest = feiertag(t), grund = grundAm(t);
+      for (const e of da) zeilen.push([{ tag: t }, wochentag(t), e.name, e.ort, ...uhren(e), e.r.von === undefined ? '' : alsStd(e.r.bis - e.r.von - e.r.min), e.r.min ? alsStd(e.r.min) : '', [fest, e.x.sonst.trim()].filter(Boolean).join(', ')]);
+      if (!da.length && (fest || grund)) zeilen.push([{ tag: t }, wochentag(t), '', '', '', '', '', '', fest || GRUND[grund][0]]);
+    }
+    zeilen.push([{ fett: 'Gesamt' }, '', '', '', '', '', '', { summe: `SUM(H2:H${zeilen.length})`, wert: alsStd(l.reduce((x, e) => x + e.r.min, 0)) }]);
+    return { name: `${MONATE[monat]} ${jahr}`, breiten: [12, 12, 26, 28, 9, 9, 13, 10, 30], zeilen };
+  }
+  function jahreszahlen(jahr) {
+    const von = Date.UTC(jahr, 0, 1), bis = Date.UTC(jahr + 1, 0, 1), l = eintraege(von, bis).filter(e => e.r.min), je = new Map(), tage = new Map();
+    for (const e of l) {
+      const f = je.get(e.name) || { name: e.name, orte: new Set(), tage: new Set(), min: 0 }, d = tage.get(e.t) || { von: Infinity, bis: 0 };
+      if (e.ort) f.orte.add(e.ort); f.tage.add(e.t); f.min += e.r.min; je.set(e.name, f);
+      d.von = Math.min(d.von, e.r.von); d.bis = Math.max(d.bis, e.r.bis); tage.set(e.t, d);
+    }
+    return { l, tage: tage.size, min: l.reduce((x, e) => x + e.r.min, 0), je: [...je.values()].sort((x, y) => y.min - x.min), lang: [...tage.values()].filter(d => d.bis - d.von > 480).length,
+      frei: Object.keys(GRUND).map(k => [GRUND[k][0], daten[k].filter(t => t >= von && t < bis && !feiertag(t)).length]).filter(x => x[1]) };
+  }
+  function vJahr() {
+    const { jahr } = ansicht, j = jahreszahlen(jahr), tagzahl = n => n === 1 ? '1 Tag' : n + ' Tage';
+    return `<div class="kopf"><button class="link zurueck" data-akt="jahrzu">${LINKS}Monat</button></div><section class="tafel"><div class="woche"><button class="pfeil" data-akt="jahrzurueck" aria-label="Voriges Jahr">${LINKS}</button><div><h1>${jahr}</h1><span class="leise">Jahresliste</span></div><button class="pfeil" data-akt="jahrvor" aria-label="Nächstes Jahr">${RECHTS}</button></div>
+      <p class="gross">${std(j.min)}<small>Std.</small></p><p class="leise stand">${j.tage === 1 ? '1 Arbeitstag' : j.tage + ' Arbeitstage'}</p></section>
+      ${!j.l.length ? `<div class="leer">${LEER}<b>Keine Stunden in diesem Jahr</b></div>` : `<h2>Je Unternehmen</h2><div class="karten">${j.je.map(f => posten(esc(f.name), [[...f.orte].map(esc).join(', '), tagzahl(f.tage.size)].filter(Boolean).join(' · '), std(f.min) + ' Std.')).join('')}</div>
+      <h2>Für die Steuer</h2><div class="karten">${posten('Arbeitstage', '', j.tage)}${posten('Davon über 8 Stunden', 'Von Beginn bis Ende, mit Pausen, ohne Fahrt', j.lang)}</div>
+      <p class="leise">Wer in der Zeitarbeit an wechselnden Orten arbeitet, kann oft Fahrten und Verpflegung absetzen. Dabei zählt die Zeit von zu Hause bis wieder nach Hause, also auch die Fahrt. Was bei dir gilt, weiß ein Lohnsteuerhilfeverein.</p>
+      <button class="haupt" data-akt="jahrexcel">Als Excel-Liste speichern</button>`}
+      ${j.frei.length ? `<h2>Nicht gearbeitet</h2><div class="karten">${j.frei.map(([n, x]) => posten(n, '', tagzahl(x))).join('')}</div>` : ''}`;
+  }
+  function jahresblaetter(jahr) {
+    // Genaue Adresse aus den Infos nur, wenn es dort einen einzigen Einsatzort gibt; sonst gilt der Ort vom Zettel
+    const j = jahreszahlen(jahr), orte = new Map(j.je.map(f => [f.name, f.orte.size])), adresse = e => { const a = ((infoZu(e.name) || {}).adresse || '').trim(); return orte.get(e.name) > 1 ? e.ort || a : a || e.ort; };
+    return [{ name: 'Übersicht ' + jahr, breiten: [30, 44, 10, 12], zeilen: [kopfzeile(['Unternehmen', 'Einsatzorte', 'Tage', 'Stunden']), ...j.je.map(f => [f.name, [...f.orte].join(', '), { ganz: f.tage.size }, alsStd(f.min)]),
+      [{ fett: 'Gesamt' }, '', '', { summe: `SUM(D2:D${j.je.length + 1})`, wert: alsStd(j.min) }], [], ['Arbeitstage insgesamt', '', { ganz: j.tage }], ['Davon über 8 Stunden von Beginn bis Ende, ohne Fahrt', '', { ganz: j.lang }], ...j.frei.map(([n, x]) => [n, '', { ganz: x }])] },
+    { name: 'Arbeitstage', breiten: [12, 12, 28, 36, 9, 9, 18, 14], zeilen: [kopfzeile(['Datum', 'Tag', 'Unternehmen', 'Einsatzort', 'Beginn', 'Ende', 'Beginn bis Ende', 'Arbeitszeit']), ...j.l.map(e => [{ tag: e.t }, wochentag(e.t), e.name, adresse(e), ...uhren(e), alsStd(e.r.bis - e.r.von), alsStd(e.r.min)]),
+      [{ fett: 'Gesamt' }, '', '', '', '', '', '', { summe: `SUM(H2:H${j.l.length + 1})`, wert: alsStd(j.min) }]] }];
+  }
+
   /* ---------- Fehlende Tage, Stundenkonto, geprüfte Monate ---------- */
   // Vergangene Arbeitstage (Mo–Fr) ohne Zettel und ohne Grund, sobald im Monat überhaupt etwas eingetragen ist
   function fehlliste(jahr, monat) {
@@ -546,6 +656,7 @@
       ${art.sa + art.so + art.ft + art.na ? `<h2>Wochenende${art.na ? ', Feiertage und Nacht' : ' und Feiertage'}</h2><div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft], ['Nacht', art.na]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div><p class="leise">Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag.</p>` : ''}
       ${wochenliste(jahr, monat)}${lohnliste(alles, art, frei, fest, weg)}
       ${pruefjahr(jahr, monat)}
+      <h2>Listen</h2><div class="karten feld"><button class="neben" data-akt="monatexcel">${MONATE[monat]} als Excel-Liste speichern</button><button class="neben" data-akt="jahr">Jahresliste ${jahr} ansehen</button></div>
       ${feste.length ? `<h2>Feiertage in NRW</h2><div class="karten">${feste.map(([ms, n]) => posten(n, '', TAGE[(new Date(ms).getUTCDay() + 6) % 7].slice(0, 2) + ' ' + kurz(ms))).join('')}</div>` : ''}`;
   }
 
@@ -603,6 +714,34 @@
   const monatstext = () => wochenstd() ? `${glatt(wochenstd() * 60)} Std. pro Woche sind im Schnitt ${std(wochenstd() * 260)} Std. im Monat.` : '';
   const lohnfehler = () => zahl(daten.lohn.woche) > 60 ? 'Bitte die Stunden pro Woche eintragen, nicht pro Monat.' : zahl(daten.lohn.na) && (daten.lohn.nv || '23:00') === (daten.lohn.nb || '06:00') ? 'Beginn und Ende der Nacht sind gleich.' : ['woche', 'stunde', 'basis', 'so', 'ft', 'na'].some(k => String(daten.lohn[k] ?? '').trim() && zahl(daten.lohn[k]) === null) ? 'Bitte nur Zahlen eintragen, zum Beispiel 7,5.' : '';
 
+  function vSichern() {
+    return `<div class="kopf"><button class="link" data-akt="abbruch">Abbrechen</button></div><h1>Sicherung speichern</h1>
+      <div class="karten feld"><p class="leise">In der Sicherung stehen deine Unterschrift, deine Zettel und dein Lohn. Mit einem Passwort kann sie niemand sonst lesen.</p>
+      <label>Neues Passwort (mindestens 8 Zeichen)<input type="password" id="pw" autocomplete="new-password"></label><label>Passwort wiederholen<input type="password" id="pw2" autocomplete="new-password"></label>
+      <p class="fehler" id="pwfehler"></p><button class="haupt" data-akt="sichernmit">Mit Passwort speichern</button></div>
+      <p class="hinweis abstand"><b>Schreib dir das Passwort auf.</b> Die App speichert es nicht. Ohne Passwort lässt sich diese Sicherung nie wieder öffnen.</p>
+      <button class="neben" data-akt="sichernohne">Ohne Passwort speichern</button>`;
+  }
+  function vEntsperren() {
+    return `<div class="kopf"><button class="link" data-akt="einrichten">Abbrechen</button></div><h1>Sicherung öffnen</h1>
+      <div class="karten feld"><label>Passwort dieser Sicherung<input type="password" id="pw" autocomplete="off"></label><p class="fehler">${ansicht.fehler}</p><button class="haupt" data-akt="entsperre">Öffnen</button></div>`;
+  }
+
+  /* ---------- Anleitung ---------- */
+  function vAnleitung() {
+    const l = [
+      istIOS && !alsApp && ['Auf den Home-Bildschirm legen', 'Tippe unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne die App danach immer von dort.'],
+      ['Einrichten', 'Lade einmal die leere LeViva-Vorlage „Zeitnachweise“, trag deinen Namen ein und unterschreibe mit dem Finger.'],
+      ['Zettel anlegen', 'Tippe in der Woche auf „Neuer Stundenzettel“ und trag deine Zeiten ein. Jedes Unternehmen bekommt einen eigenen Zettel.'],
+      ['Unterschreiben lassen', 'Gib dem Kunden dein Handy. Er prüft die Stunden und unterschreibt mit dem Finger.'],
+      ['PDF verschicken', 'Schick das fertige PDF an deine Firma und heb es selbst auf. Die Unterschrift des Kunden wird danach aus der App gelöscht.'],
+      ['Sicherung machen', 'Speichere ab und zu eine Sicherung unter „Einrichten“. Ist das Handy weg, sind sonst auch deine Zettel weg.']].filter(Boolean);
+    return `${ansicht.zurueck ? `<div class="kopf"><button class="link zurueck" data-akt="einrichten">${LINKS}Einrichten</button></div>` : ''}<h1${ansicht.zurueck ? '' : ' style="padding-top:8px"'}>So funktioniert die App</h1>
+      <div class="karten anleitung">${l.map(([n, x], i) => `<div class="zeile"><span class="nummer" aria-hidden="true">${i + 1}</span><span class="mitte"><b>${n}</b><span class="leise">${x}</span></span></div>`).join('')}</div>
+      <p class="leise">Alles bleibt auf diesem Gerät, es gibt kein Konto und keine Anmeldung. Die App passt nur zur Vorlage von LeViva und kennt die Feiertage in Nordrhein-Westfalen.</p>
+      ${ansicht.zurueck ? '' : '<button class="haupt" data-akt="los">Los geht’s</button>'}`;
+  }
+
   function vEinrichten() {
     const v = localStorage.getItem('sz.vorlage');
     return `<h1 style="padding-top:8px">Einrichten</h1>
@@ -615,11 +754,11 @@
       <div class="paar"><label>Nacht von<input type="time" data-lohn="nv" value="${esc(daten.lohn.nv || '23:00')}"></label><label>Nacht bis<input type="time" data-lohn="nb" value="${esc(daten.lohn.nb || '06:00')}"></label></div><p class="leise">Grundlohn: der Lohn ohne Zulage, er steht auf der Abrechnung. Zuschläge gibt es oft nur darauf. Den Nachtzuschlag nur ausfüllen, wenn du einen bekommst.</p>
       <p class="leise">Was bekommst du jeden Monat bezahlt?</p><div class="wahl" role="group" aria-label="Bezahlung"><button data-akt="lohnart" data-k="" class="g-ohne" aria-pressed="${daten.lohn.art !== 'stunden'}">Feste Stunden</button><button data-akt="lohnart" data-k="stunden" class="g-ohne" aria-pressed="${daten.lohn.art === 'stunden'}">Echte Stunden</button></div>
       <p class="leise" id="monatstext">${monatstext()}</p><p class="fehler" id="lohnfehler">${lohnfehler()}</p></div>
-      <h2>Sicherung</h2><div class="karten feld"><p class="leise">Speichert Zettel, freie Tage, geprüfte Monate, Unternehmen, Vorlage, Name, Lohnangaben und deine Unterschrift in einer Datei. Kundenunterschriften sind nicht dabei. Gib die Datei nicht weiter.</p>
+      <h2>Sicherung</h2><div class="karten feld"><p class="leise">Speichert Zettel, freie Tage, geprüfte Monate, Unternehmen mit Infos, Vorlage, Name, Lohnangaben und deine Unterschrift in einer Datei. Kundenunterschriften sind nicht dabei. Beim Speichern kannst du ein Passwort festlegen.</p>
       <p class="leise">${daten.gesichert ? `Letzte Sicherung: <b>${datum(daten.gesichert)}</b>` : 'Du hast noch keine Sicherung.'} Am sichersten liegt sie in iCloud Drive, nicht nur auf dem iPhone.</p>
       <button class="neben" data-akt="sichern">Sicherung speichern</button><button class="neben" data-akt="einlesen">Sicherung einlesen</button></div>
       <p class="leise">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teile oder sichere fertige PDFs deshalb gleich.</p>
-      <button class="link breit" data-akt="updateSuchen">Nach Update suchen</button><p class="leise" style="text-align:center;margin-top:0">App-Version ${APP_VERSION}</p>`;
+      <button class="link breit" data-akt="anleitung">Anleitung ansehen</button><button class="link breit" data-akt="updateSuchen">Nach Update suchen</button><p class="leise" style="text-align:center;margin-top:0">App-Version ${APP_VERSION}</p>`;
   }
 
   /* ---------- Unterschrift zeichnen ---------- */
@@ -764,7 +903,33 @@
       for (const k of ['so', 'ft', 'na']) if (a.prozent[k]) l[k] = komma(a.prozent[k]);
       speichern(); zeige(false); melde('Übernommen.');
     },
-    vorlage() { $('#datei').click(); }, sichern, spaeter() { daten.spaeter = heute(); speichern(); zeige(false); melde('Ich erinnere dich in einer Woche wieder.'); }, updateSuchen, einlesen() { $('#sicherung').click(); }
+    vorlage() { $('#datei').click(); }, sichern() { ansicht = { art: 'sichern', zurueck: ansicht }; zeige(); }, sichernohne() { sichern(''); },
+    async sichernmit(b) {
+      const p = $('#pw').value, f = p.length < 8 ? 'Das Passwort braucht mindestens 8 Zeichen.' : p !== $('#pw2').value ? 'Die beiden Passwörter sind nicht gleich.' : '';
+      $('#pwfehler').textContent = f; if (f || b.disabled) return;
+      b.disabled = true; try { await sichern(p); } finally { b.disabled = false; }
+    },
+    entsperre() { const p = $('#pw').value; if (p) entsperren(p); },
+    anleitung() { ansicht = { art: 'anleitung', zurueck: true }; zeige(); }, los() { daten.begruesst = true; speichern(); tu.einrichten(); },
+    firmen() { ansicht = { art: 'firmen' }; zeige(); },
+    firma(b) {
+      const name = b.dataset.name ?? zettel().kunde.trim(); if (!name) { melde('Bitte zuerst den Namen des Kunden eintragen.'); return; }
+      ansicht = { art: 'firma', name, zurueck: ansicht }; zeige();
+    },
+    firmazu() { ansicht = ansicht.zurueck; zeige(); },
+    firmaweg() {
+      if (!confirm(`„${ansicht.name}“ mit allen Infos aus der Liste entfernen?`)) return;
+      daten.infos = daten.infos.filter(k => k.name !== ansicht.name); daten.kunden = daten.kunden.filter(k => k.name !== ansicht.name); speichern(); tu.firmen();
+    },
+    jahr() { ansicht = { art: 'jahr', jahr: ansicht.jahr, monat: ansicht.monat }; zeige(); },
+    jahrvor(_, um = 1) { ansicht.jahr += um; zeige(); }, jahrzurueck() { tu.jahrvor(null, -1); },
+    jahrzu() { ansicht = { art: 'monat', jahr: ansicht.jahr, monat: ansicht.monat }; zeige(); },
+    async monatexcel() {
+      const { jahr, monat } = ansicht, b = monatsblatt(jahr, monat); if (!b) { melde('In diesem Monat ist noch nichts eingetragen.'); return; }
+      if (await ausgeben([alsTabelle(`Stunden_${schluessel(jahr, monat)}.xlsx`, [b])])) melde('Excel-Liste erstellt.');
+    },
+    async jahrexcel() { if (await ausgeben([alsTabelle(`Jahresliste_${ansicht.jahr}.xlsx`, jahresblaetter(ansicht.jahr))])) melde('Excel-Liste erstellt.'); },
+    spaeter() { daten.spaeter = heute(); speichern(); zeige(false); melde('Ich erinnere dich in einer Woche wieder.'); }, updateSuchen, einlesen() { $('#sicherung').click(); }
   };
 
   app.addEventListener('click', e => { const b = e.target.closest('[data-akt]'); if (b) tu[b.dataset.akt](b); });
@@ -777,6 +942,12 @@
   app.addEventListener('input', e => {
     const f = e.target, d = f.dataset;
     if (d.lohn) { daten.lohn[d.lohn] = f.value; speichern(); $('#lohnfehler').textContent = lohnfehler(); $('#monatstext').textContent = monatstext(); return; }
+    if (f.id === 'suche') { suche = f.value; $('#firmenliste').innerHTML = firmenliste(); return; }
+    if (d.info) {
+      let k = infoZu(ansicht.name); if (!k) daten.infos.push(k = { name: ansicht.name, person: '', tel: '', adresse: '', treff: '' });
+      k[d.info] = f.value; if (!k.person && !k.tel && !k.adresse && !k.treff) daten.infos = daten.infos.filter(x => x !== k);
+      speichern(); $('#firmenknoepfe').innerHTML = firmenknoepfe(firma()); return;
+    }
     if (d.feld === 'name') { daten.name = f.value; speichern(); $$('#app h2')[1].firstElementChild.outerHTML = punkt(f.value.trim()); return; }
     const z = ansicht.art === 'zettel' && zettel(); if (!z || z.sigK) return;
     if (d.tag === undefined) z[d.feld] = f.value;
@@ -800,9 +971,10 @@
   });
 
   $('#abrechnung').addEventListener('change', async e => { const d = e.target.files[0]; e.target.value = ''; if (d) pruefeAbrechnung(new Uint8Array(await d.arrayBuffer()), ''); });
-  app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'pw') tu.pwoeffnen(); });
+  app.addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.id === 'suche') e.target.blur(); if (['pw', 'pw2'].includes(e.target.id)) { const b = $('#app .haupt'); if (b) b.click(); } });
   $('#sicherung').addEventListener('change', e => { const d = e.target.files[0]; e.target.value = ''; if (d) einlesen(d); });
 
+  if (!daten.begruesst && !daten.name && !daten.zettel.length && !localStorage.getItem('sz.vorlage')) ansicht = { art: 'anleitung' }; // erster Start
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   zeige();
   if ('serviceWorker' in navigator) {
