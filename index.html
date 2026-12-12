@@ -69,12 +69,19 @@ td,th{padding:9px 6px;border-top:1px solid var(--linie);text-align:left;vertical
 th{color:var(--leise);font-weight:500;font-size:13px;border-top:0}
 td:first-child,th:first-child{padding-left:16px}
 td:last-child,th:last-child{text-align:right;padding-right:16px}
-.pad{position:relative;background:#fff;border-radius:14px;border:1px solid var(--linie);height:min(46vh,240px);margin:12px 0;overflow:hidden}
-.pad::after{content:"";position:absolute;left:24px;right:24px;bottom:22%;border-top:1px solid #aab7c0;pointer-events:none}
+.quer{position:fixed;inset:0;background:var(--grund);overflow:hidden;touch-action:none;z-index:1}
+.blatt{position:absolute;top:0;left:0;display:flex;flex-direction:column;gap:8px}
+.leiste{display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none}
+.leiste .haupt{width:auto;min-width:170px}
+.wer{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--leise);font-size:15px}
+.pad{position:relative;flex:1;min-height:0;background:#fff;border-radius:14px;border:1px solid var(--linie);overflow:hidden}
+.pad::after{content:"";position:absolute;left:40px;right:40px;bottom:22%;border-top:1px solid #aab7c0;pointer-events:none}
+@media (orientation:landscape){.blatt{width:100%;height:100%;padding:calc(env(safe-area-inset-top) + 8px) calc(env(safe-area-inset-right) + 16px) calc(env(safe-area-inset-bottom) + 8px) calc(env(safe-area-inset-left) + 16px)}}
+@media (orientation:portrait){.blatt{width:100vh;width:100dvh;height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg);padding:calc(env(safe-area-inset-right) + 8px) calc(env(safe-area-inset-bottom) + 16px) calc(env(safe-area-inset-left) + 8px) calc(env(safe-area-inset-top) + 16px)}}
 canvas{display:block;width:100%;height:100%;touch-action:none;-webkit-user-select:none;user-select:none}
 .klein{height:90px;background:#fff;border-radius:10px;margin:8px 0}
 .recht{font-size:14px;color:var(--leise)}
-#meldung{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 20px);max-width:528px;margin:0 auto;background:var(--text);color:var(--grund);padding:13px 16px;border-radius:12px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s}
+#meldung{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 20px);max-width:528px;margin:0 auto;background:var(--text);color:var(--grund);padding:13px 16px;border-radius:12px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:2}
 #meldung.da{opacity:1}
 @media (prefers-reduced-motion:reduce){#meldung{transition:none}}
 </style>

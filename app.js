@@ -136,9 +136,9 @@
   const zettel = () => daten.zettel.find(z => z.id === ansicht.id);
 
   function zeige(oben) {
-    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vUnterschrift, ich: vUnterschrift, einrichten: vEinrichten }[ansicht.art]();
+    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten }[ansicht.art]();
     if (oben !== false) window.scrollTo(0, 0);
-    if (ansicht.art === 'kunde' || ansicht.art === 'ich') starteStift();
+    if (ansicht.art === 'stift' || ansicht.art === 'ich') { $('#meldung').classList.remove('da'); starteStift(); }
     if (ansicht.art === 'einrichten' && daten.sig) male($('.klein canvas'), daten.sig, true);
   }
 
@@ -209,13 +209,22 @@
       <div class="reihe">${t.p.length < 2 ? `<button class="link" data-akt="pause" data-i="${i}">Pause hinzufügen</button>` : `<button class="link" data-akt="pauseweg" data-i="${i}">2. Pause entfernen</button>`}<button class="link rot" data-akt="tagweg" data-i="${i}">Tag entfernen</button></div></div>` : ''}</div>`;
   }
 
-  function vUnterschrift() {
-    const kunde = ansicht.art === 'kunde', z = kunde && zettel();
-    return `<div class="kopf"><button class="link" data-akt="abbruch">Abbrechen</button><button class="link" data-akt="wisch">Neu ansetzen</button></div>
-      <h1>${kunde ? 'Bitte prüfen und unterschreiben' : 'Deine Unterschrift'}</h1>
-      ${kunde ? `<p><b>${esc(z.kunde)}</b>${z.ort ? ', ' + esc(z.ort) : ''}<br><span class="leise">Mitarbeiter: ${esc(daten.name)}, KW ${kw(z.mo).nr}</span></p>${tabelle(z)}<p class="recht">${RECHT}</p><p class="recht">Bitte mit dem Finger unterschreiben. Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.</p>` : '<p class="leise">Unterschreibe mit dem Finger. Quer gehalten hast du mehr Platz.</p>'}
+  function vPruefen() {
+    const z = zettel();
+    return `<div class="kopf"><button class="link" data-akt="abbruch">Abbrechen</button></div>
+      <h1>Bitte prüfen und unterschreiben</h1>
+      <p><b>${esc(z.kunde)}</b>${z.ort ? ', ' + esc(z.ort) : ''}<br><span class="leise">Mitarbeiter: ${esc(daten.name)}, KW ${kw(z.mo).nr}</span></p>${tabelle(z)}
+      <p class="recht">${RECHT}</p><p class="recht">Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.</p>
+      <button class="haupt" data-akt="stift">Jetzt unterschreiben</button>`;
+  }
+
+  // Ganzer Bildschirm im Querformat. Wird das iPhone hochkant gehalten (oder ist die
+  // Drehsperre an), dreht das CSS den Inhalt; siehe „.quer“ und punkt().
+  function vStift() {
+    const z = ansicht.art === 'stift' && zettel();
+    return `<div class="quer"><div class="blatt"><div class="leiste"><button class="link" data-akt="abbruch">Abbrechen</button><button class="link" data-akt="wisch">Neu ansetzen</button></div>
       <div class="pad"><canvas aria-label="Feld für die Unterschrift"></canvas></div>
-      <button class="haupt" data-akt="fertig">${kunde ? 'Unterschrift bestätigen' : 'Unterschrift speichern'}</button>`;
+      <div class="leiste"><span class="wer">${z ? `${esc(z.kunde)}, KW ${kw(z.mo).nr}, ${std(summe(z))} Std.` : 'Deine Unterschrift'}</span><button class="haupt" data-akt="fertig">${z ? 'Bestätigen' : 'Speichern'}</button></div></div></div>`;
   }
 
   function vEinrichten() {
@@ -231,7 +240,7 @@
   /* ---------- Unterschrift zeichnen ---------- */
   let striche = [];
   function male(c, s, einpassen) {
-    const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+    const r = { width: c.offsetWidth, height: c.offsetHeight }, d = devicePixelRatio || 1; // Maße ohne Drehung
     c.width = r.width * d; c.height = r.height * d;
     const g = c.getContext('2d'); g.scale(d, d); g.lineWidth = einpassen ? 1.8 : 2.6; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#0d216b';
     let f = 1, dx = 0, dy = 0;
@@ -250,7 +259,12 @@
   function starteStift() {
     const c = $('.pad canvas'); striche = []; male(c, striche);
     let aktiv = null;
-    const punkt = e => { const r = c.getBoundingClientRect(); return [Math.round((e.clientX - r.left) * 10) / 10, Math.round((e.clientY - r.top) * 10) / 10]; };
+    const rund = v => Math.round(v * 10) / 10;
+    const punkt = e => {
+      const r = c.getBoundingClientRect();
+      return matchMedia('(orientation: portrait)').matches // Inhalt ist um 90° gedreht
+        ? [rund(e.clientY - r.top), rund(r.right - e.clientX)] : [rund(e.clientX - r.left), rund(e.clientY - r.top)];
+    };
     c.addEventListener('touchstart', e => e.preventDefault(), { passive: false });
     c.addEventListener('pointerdown', e => {
       if (aktiv !== null) return;
@@ -312,17 +326,18 @@
     pauseweg(b) { zettel().tage[b.dataset.i].p.pop(); speichern(); zeige(false); },
     ichrein() {
       const z = zettel();
-      if (!daten.sig) { melde('Bitte einmal deine Unterschrift speichern.'); ansicht = { art: 'ich', zurueck: ansicht }; zeige(); return; }
+      if (!daten.sig) { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); return; }
       const p = problem(z); if (p) { melde(p); return; }
       z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false);
     },
     ichraus() { zettel().sigM = null; speichern(); zeige(false); },
     kunde() { const p = problem(zettel()); if (p) { melde(p); return; } ansicht = { art: 'kunde', id: ansicht.id }; zeige(); },
     ich() { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); },
-    abbruch() { ansicht = ansicht.art === 'kunde' ? { art: 'zettel', id: ansicht.id } : ansicht.zurueck; zeige(); },
+    abbruch() { ansicht = ansicht.art === 'stift' ? { art: 'kunde', id: ansicht.id } : ansicht.art === 'kunde' ? { art: 'zettel', id: ansicht.id } : ansicht.zurueck; zeige(); },
+    stift() { ansicht = { art: 'stift', id: ansicht.id }; zeige(); },
     wisch() { striche = []; male($('.pad canvas'), striche); },
     fertig() {
-      if (!genug(striche)) { melde('Bitte erst im weißen Feld unterschreiben.'); return; }
+      if (!genug(striche)) { $('.wer').textContent = 'Bitte erst im weißen Feld unterschreiben.'; return; }
       if (ansicht.art === 'ich') { daten.sig = striche; if (speichern()) tu.abbruch(); return; }
       const z = zettel(); z.sigK = { datum: datum(heute()), s: striche }; merkeKunde(z);
       if (!speichern()) { z.sigK = null; return; }
