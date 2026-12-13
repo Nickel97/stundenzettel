@@ -291,9 +291,8 @@ summary svg{transition:transform .2s}
 .klappe .feld{padding-top:2px}
 .freiliste{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:calc(15*var(--p));font-weight:600;color:var(--blau)}
 .freiliste svg{vertical-align:-4px;margin-right:5px}
-.gruende{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
-.gruende button{grid-column:span 2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:74px;border-radius:16px;background:var(--feld);font-size:calc(14*var(--p));font-weight:600}
-.gruende button:nth-child(n+4){grid-column:span 3}
+.gruende{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.gruende button{padding:6px 2px;-webkit-hyphens:auto;hyphens:auto;overflow-wrap:anywhere;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:74px;border-radius:16px;background:var(--feld);font-size:min(calc(14*var(--p)),3.7vw);font-weight:600}
 .fuenf{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0 0}
 .fuenf button{min-height:64px;border-radius:16px;background:var(--feld)}
 .fuenf b,.fuenf span{display:grid;place-items:center}
