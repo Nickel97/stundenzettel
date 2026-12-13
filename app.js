@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 26; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 27; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -139,6 +139,8 @@
     return e;
   }
   // „7“ oder „7,5“ → Zahl, sonst null
+  // Große Beträge wie 45.000 oder 45000,50 (Listenpreis)
+  const betrag = t => { let s = String(t ?? '').trim().replace(/[\s€]/g, ''); if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, ''); return /^\d{1,7}([.,]\d{1,2})?$/.test(s) ? +s.replace(',', '.') : null; };
   const zahl = t => /^\d{1,3}([.,]\d{1,2})?$/.test(String(t ?? '').trim()) ? +String(t).trim().replace(',', '.') : null;
   const wochenstd = () => { const w = zahl(daten.lohn.woche); return w && w <= 60 ? w : null; };
   const glatt = m => std(m).replace(/,00$/, '');
@@ -311,7 +313,7 @@
       sigM: z.sigM && tag(z.sigM.datum) && strich(z.sigM.s) ? { datum: z.sigM.datum, s: z.sigM.s } : null,
       sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true, fertigAm: tag(z.fertigAm) || undefined, abgegeben: z.abgegeben === true || undefined
     }));
-    return { name: text(d.name), gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'basis', 'so', 'ft', 'na'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), art: d.lohn && d.lohn.art === 'stunden' ? 'stunden' : '', nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), geprueft: Object.fromEntries(Object.entries(d.geprueft || {}).filter(([k, g]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && g && Number.isInteger(g.am)).map(([k, g]) => [k, { am: g.am, konto: Number.isFinite(g.konto) ? g.konto : undefined, anders: Number.isInteger(g.anders) ? g.anders : undefined }])), nachtrag: Object.fromEntries(Object.entries(d.nachtrag && typeof d.nachtrag === 'object' ? d.nachtrag : {}).filter(([k, h]) => Number.isInteger(+k) && +k % TAG === 0 && Number.isFinite(h) && h > 0 && h <= 24)), begruesst: true, infos: (Array.isArray(d.infos) ? d.infos : []).filter(k => k && text(k.name).trim()).map(k => ({ name: text(k.name).trim(), person: text(k.person), tel: text(k.tel), adresse: text(k.adresse), treff: typeof k.treff === 'string' ? k.treff.slice(0, 1000) : '' })), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel };
+    return { name: text(d.name), gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'basis', 'so', 'ft', 'na', 'kf', 'kinder', 'kvz', 'zuz', 'km'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), wagen: text(d.lohn && d.lohn.wagen).slice(0, 12), stkl: /^[1-6]$/.test(d.lohn && d.lohn.stkl) ? d.lohn.stkl : '', kirche: d.lohn && d.lohn.kirche === 'ja' ? 'ja' : '', antrieb: d.lohn && /^[he]$/.test(d.lohn.antrieb) ? d.lohn.antrieb : '', art: d.lohn && d.lohn.art === 'stunden' ? 'stunden' : '', nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), geprueft: Object.fromEntries(Object.entries(d.geprueft || {}).filter(([k, g]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && g && Number.isInteger(g.am)).map(([k, g]) => [k, { am: g.am, konto: Number.isFinite(g.konto) ? g.konto : undefined, anders: Number.isInteger(g.anders) ? g.anders : undefined }])), nachtrag: Object.fromEntries(Object.entries(d.nachtrag && typeof d.nachtrag === 'object' ? d.nachtrag : {}).filter(([k, h]) => Number.isInteger(+k) && +k % TAG === 0 && Number.isFinite(h) && h > 0 && h <= 24)), begruesst: true, infos: (Array.isArray(d.infos) ? d.infos : []).filter(k => k && text(k.name).trim()).map(k => ({ name: text(k.name).trim(), person: text(k.person), tel: text(k.tel), adresse: text(k.adresse), treff: typeof k.treff === 'string' ? k.treff.slice(0, 1000) : '' })), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel };
   }
   async function einlesen(datei) {
     let j;
@@ -593,12 +595,43 @@
   // Zuschläge gibt es für wirklich gearbeitete Stunden, und zwar auf den Grundlohn.
   const festerLohn = () => !!wochenstd() && daten.lohn.art !== 'stunden';
   // Mehrarbeitszuschlag (Tarif DGB/GVP § 6.1): 25 % für jede volle Stunde, die mehr als 15 % über der Monatszeit liegt; Urlaub zählt dabei mit
-  function lohnliste(min, art, ohne, fest, weg, urlaub) {
+  /* ---------- Netto, geschätzt ---------- */
+  // Werte 2026: Arbeitnehmeranteile in %, Grenzen je Monat in €. Lohnsteuer und Soli rechnet lohnsteuer.js nach dem amtlichen Programmablaufplan.
+  const SV = { jahr: 2026, kv: 7.3, kvz: 2.9, pv: 1.8, pvKinderlos: 0.6, pvJeKind: 0.25, rv: 9.3, alv: 1.3, bbgKv: 5812.5, bbgRv: 8450, mini: 603, midi: 2000, kist: 9 };
+  // Steuerfrei nach § 3b EStG bis zu diesen Prozent (Grundlohn bis 50 €), beitragsfrei nur bis 25 € Grundlohn
+  const SFN = { Sonntagszuschlag: 50, Feiertagszuschlag: 125, Nachtzuschlag: 25 };
+  // Firmenwagen, privat genutzt: Listenpreis auf volle 100 € abgerundet, 1 % je Monat (Hybrid die Hälfte, Elektro bis 100.000 € ein Viertel), dazu 0,03 % je km zur ersten Tätigkeitsstätte
+  function firmenwagen() {
+    const l = daten.lohn, lp = Math.floor((betrag(l.wagen) || 0) / 100) * 100; if (!lp) return 0;
+    const teil = l.antrieb === 'e' ? (lp <= 100000 ? .25 : .5) : l.antrieb === 'h' ? .5 : 1;
+    return Math.max(0, Math.round(lp * teil * (1 + .03 * (zahl(l.km) || 0))) / 100 - (zahl(l.zuz) || 0));
+  }
+  function netto(brutto, stfrei, svfrei) {
+    const l = daten.lohn, stkl = +l.stkl; if (!stkl || !window.Lohnsteuer2026) return null;
+    const c = b => Math.round(b * 100 + 1e-6) / 100, wagen = c(firmenwagen()), kinder = Math.min(99, Math.floor(zahl(l.kinder) || 0)), kvz = zahl(l.kvz) ?? SV.kvz;
+    const sv = c(Math.max(0, brutto - svfrei + wagen)), st = c(Math.max(0, brutto - stfrei + wagen));
+    if (sv <= SV.mini) return { mini: true };
+    // Übergangsbereich (Midijob): Beiträge aus einem verringerten Betrag
+    const basis = sv < SV.midi ? SV.midi / (SV.midi - SV.mini) * (sv - SV.mini) : sv, kvb = Math.min(basis, SV.bbgKv), rvb = Math.min(basis, SV.bbgRv);
+    const pvSatz = SV.pv + (kinder ? -SV.pvJeKind * Math.max(0, Math.min(kinder, 5) - 1) : SV.pvKinderlos);
+    const r = Lohnsteuer2026.berechne({ LZZ: 2, RE4: Math.round(st * 100), STKL: stkl, ZKF: stkl < 5 ? Math.min(9, zahl(l.kf) || 0) : 0, KVZ: kvz, PVZ: kinder ? 0 : 1, PVA: Math.max(0, Math.min(kinder, 5) - 1), R: l.kirche === 'ja' ? 1 : 0 });
+    const ab = [['Lohnsteuer', r.LSTLZZ / 100], ['Solidaritätszuschlag', r.SOLZLZZ / 100], ['Kirchensteuer', l.kirche === 'ja' ? Math.floor(r.BK * SV.kist / 100) / 100 : 0],
+      ['Krankenversicherung', c(kvb * (SV.kv + kvz / 2) / 100)], ['Pflegeversicherung', c(kvb * pvSatz / 100)], ['Rentenversicherung', c(rvb * SV.rv / 100)], ['Arbeitslosenversicherung', c(rvb * SV.alv / 100)]].filter(x => x[1]);
+    return { wagen, st, midi: sv < SV.midi, kvz, ab, netto: c(brutto - ab.reduce((x, y) => x + y[1], 0)) };
+  }
+  function nettoteil(brutto, extra, basis, jahr) {
+    const pro = (cap, max) => extra.filter(e => SFN[e[0]]).reduce((x, [name, m, p]) => x + m / 60 * Math.min(basis, max) * Math.min(p, SFN[name]) / 100, 0);
+    if (!daten.lohn.stkl) return '<p class="leise abstand">Für das Netto trag deine Steuerklasse ein.<span class="wahlzeile"><button class="link" data-akt="lohn">Steuer und Firmenwagen eintragen</button></span></p>';
+    const n = netto(brutto, pro(0, 50), pro(0, 25)); if (!n) return '';
+    if (n.mini) return '<p class="leise abstand">Bis 603 € im Monat ist es ein Minijob. Dafür rechnet die App kein Netto.</p>';
+    return `${titel('Netto, geschätzt', `Gerechnet nach der amtlichen Lohnsteuer-Formel ${SV.jahr} und den Beiträgen ${SV.jahr}${jahr !== SV.jahr ? ', auch für diesen Monat' : ''}. Sonntags-, Feiertags- und Nachtzuschläge sind bis zur gesetzlichen Grenze steuerfrei. Krankenkasse: ${String(n.kvz).replace('.', ',')} % Zusatzbeitrag. Freibeträge vom Finanzamt, Einmalzahlungen und Vorschüsse kennt die App nicht.${n.midi ? ' Unter 2.000 € gelten verringerte Beiträge (Übergangsbereich).' : ''}`)}<p class="ergebnis"><b>${euro(n.netto)}</b> netto in diesem Monat</p><div class="karten">${posten('Brutto', '', euro(brutto))}${n.wagen ? posten('Firmenwagen', `Wird versteuert, aber nicht ausgezahlt. Steuerpflichtig zusammen: ${euro(n.st)}`, euro(n.wagen)) : ''}${n.ab.map(([name, b]) => posten(name, '', '− ' + euro(b))).join('')}<div class="summe"><span>Netto</span><span>${euro(n.netto)}</span></div></div>`;
+  }
+  function lohnliste(min, art, ohne, fest, weg, urlaub, jahr) {
     const l = daten.lohn, satz = zahl(l.stunde), basis = zahl(l.basis) || satz, w = wochenstd(), fix = festerLohn(); if (!satz || !(min + ohne)) return '';
     const grenze = w ? w * 260 * 1.15 : Infinity, mehr = Math.max(0, Math.floor((min + urlaub - grenze) / 60 + 1e-9));
     const cent = b => Math.round(b * 100 + 1e-6) / 100, stunden = cent((fix ? w * 260 : min + ohne + fest) / 60), grund = cent(stunden * satz), abzug = fix ? cent(weg / 60 * satz) : 0;
     const extra = [['Sonntagszuschlag', art.zso, zahl(l.so)], ['Feiertagszuschlag', art.zft, zahl(l.ft)], ['Nachtzuschlag', art.zna, zahl(l.na)], ['Mehrarbeitszuschlag', mehr * 60, 25]].filter(x => x[1] && x[2]).map(([name, m, p]) => [name, m, p, cent(m / 60 * basis * p / 100)]);
-    return `${titel('Lohn, geschätzt', `Nur zum Vergleichen, es gilt deine Abrechnung. ${art.na || mehr ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}${mehr ? `Mehrarbeit: jede volle Stunde über ${std(grenze)} Std. im Monat, Urlaub zählt mit. Ob eine dieser Stunden auf einen Sonntag oder Feiertag fällt, trennt die App nicht. ` : ''}Andere Zuschläge und geldwerte Vorteile (zum Beispiel ein Firmenwagen) sind nicht dabei.`)}${w || l.art === 'stunden' ? '' : '<p class="leise">Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.</p>'}<p class="ergebnis"><b>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</b> brutto in diesem Monat</p><div class="karten">${posten(fix ? 'Fester Monatslohn' : 'Stundenlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${abzug ? posten('Abgelehnt, unbezahlt', `${std(weg)} Std. × ${euro(satz)}`, '− ' + euro(abzug)) : ''}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} % von ${euro(basis)}`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</span></div></div>`;
+    return `${titel('Lohn, geschätzt', `Nur zum Vergleichen, es gilt deine Abrechnung. ${art.na || mehr ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}${mehr ? `Mehrarbeit: jede volle Stunde über ${std(grenze)} Std. im Monat, Urlaub zählt mit. Ob eine dieser Stunden auf einen Sonntag oder Feiertag fällt, trennt die App nicht. ` : ''}Andere Zuschläge sind nicht dabei.`)}${w || l.art === 'stunden' ? '' : '<p class="leise">Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.</p>'}<p class="ergebnis"><b>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</b> brutto in diesem Monat</p><div class="karten">${posten(fix ? 'Fester Monatslohn' : 'Stundenlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${abzug ? posten('Abgelehnt, unbezahlt', `${std(weg)} Std. × ${euro(satz)}`, '− ' + euro(abzug)) : ''}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} % von ${euro(basis)}`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</span></div></div>${nettoteil(cent(extra.reduce((x, e) => x + e[3], grund - abzug)), extra, basis, jahr)}`;
   }
   const tagkurz = t => TAGE[(t - montag(t)) / TAG].slice(0, 2) + ' ' + kurz(t);
   // Freie Tage mit gleichem Grund zusammenfassen; nicht markierte Wochenenden und Feiertage dazwischen trennen nicht
@@ -781,7 +814,7 @@
       konto: () => !wochenstd() ? leer('Dein Zeitkonto', 'Trag deine Stunden pro Woche ein. Dann siehst du hier Plus- und Minusstunden.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')
         : `${monatsstand(jahr, monat, alles, ohne, fest, weg)}${kontoliste(jahr, monat)}${wochenliste(jahr, monat)}
         ${art.sa + art.so + art.ft + art.na ? `${titel(`Wochenende${art.na ? ', Feiertage und Nacht' : ' und Feiertage'}`, 'Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag. Heiligabend und Silvester zählen ab 14 Uhr als Feiertag.')}<div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft], ['Nacht', art.na]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div>` : ''}`.trim() || leer('Noch nichts zu rechnen', 'Sobald in diesem Monat etwas eingetragen ist, siehst du hier dein Zeitkonto.'),
-      lohn: () => `${zahl(daten.lohn.stunde) ? lohnliste(alles, art, frei, fest, weg, ohne.filter(e => e[2] === 'urlaub').reduce((x, e) => x + e[1], 0)) || '<p class="leise abstand">In diesem Monat sind noch keine Stunden eingetragen.</p>' : leer('Was kommt ungefähr raus?', 'Trag deinen Stundenlohn ein. Dann schätzt die App deinen Bruttolohn.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')}${pruefjahr(jahr, monat)}`
+      lohn: () => `${zahl(daten.lohn.stunde) ? lohnliste(alles, art, frei, fest, weg, ohne.filter(e => e[2] === 'urlaub').reduce((x, e) => x + e[1], 0), jahr) || '<p class="leise abstand">In diesem Monat sind noch keine Stunden eingetragen.</p>' : leer('Was kommt ungefähr raus?', 'Trag deinen Stundenlohn ein. Dann schätzt die App deinen Bruttolohn.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')}${pruefjahr(jahr, monat)}`
     };
     return `<section class="tafel">${tafelkopf(MONATE[monat], jahr, ['monatzurueck', 'Voriger Monat'], ['monatvor', 'Nächster Monat'])}
       ${gross(alles)}<p class="konto">${tage.size ? `<b>${tage.size}</b> ${tage.size === 1 ? 'Arbeitstag' : 'Arbeitstage'}${(u => u ? ` bei ${u === 1 ? 'einem Unternehmen' : u + ' Unternehmen'}` : '')(liste.filter(x => x[0] !== NACH).length)}` : 'Noch keine Arbeitstage'}</p>${monatskalender(jahr, monat)}</section>
@@ -847,7 +880,7 @@
   }
 
   const monatstext = () => wochenstd() ? `${glatt(wochenstd() * 60)} Std. pro Woche sind im Schnitt ${std(wochenstd() * 260)} Std. im Monat.` : '';
-  const lohnfehler = () => zahl(daten.lohn.woche) > 60 ? 'Bitte die Stunden pro Woche eintragen, nicht pro Monat.' : zahl(daten.lohn.na) && (daten.lohn.nv || '23:00') === (daten.lohn.nb || '06:00') ? 'Beginn und Ende der Nacht sind gleich.' : ['woche', 'stunde', 'basis', 'so', 'ft', 'na'].some(k => String(daten.lohn[k] ?? '').trim() && zahl(daten.lohn[k]) === null) ? 'Bitte nur Zahlen eintragen, zum Beispiel 7,5.' : '';
+  const lohnfehler = () => zahl(daten.lohn.woche) > 60 ? 'Bitte die Stunden pro Woche eintragen, nicht pro Monat.' : zahl(daten.lohn.na) && (daten.lohn.nv || '23:00') === (daten.lohn.nb || '06:00') ? 'Beginn und Ende der Nacht sind gleich.' : ['woche', 'stunde', 'basis', 'so', 'ft', 'na', 'kf', 'kinder', 'kvz', 'zuz', 'km'].some(k => String(daten.lohn[k] ?? '').trim() && zahl(daten.lohn[k]) === null) || (String(daten.lohn.wagen ?? '').trim() && betrag(daten.lohn.wagen) === null) ? 'Bitte nur Zahlen eintragen, zum Beispiel 7,5.' : '';
 
   function vSichern() {
     return `<div class="kopf"><button class="zurueck ohne" data-akt="abbruch">Abbrechen</button></div><h1>Sicherung speichern</h1>
@@ -894,6 +927,7 @@
   }
   const zurueck = () => `<div class="kopf"><button class="zurueck" data-akt="firmazu">${LINKS}Zurück</button></div>`;
   function vLohn() {
+    const wahl = (f, k, n) => `<button data-akt="lohnwahl" data-f="${f}" data-k="${k}" aria-pressed="${(daten.lohn[f] || '') === k}">${n}</button>`;
     const feld = ([k, n, e]) => `<label>${n}<span class="mitwert"><input type="text" inputmode="decimal" data-lohn="${k}" value="${esc(daten.lohn[k])}" autocomplete="off"><i>${e}</i></span></label>`;
     return `${zurueck()}${titel('Lohn und Arbeitszeit', 'Freiwillig, für Plus- und Minusstunden und die Lohnschätzung im Monat. Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät.', 'h1')}
       <h2>Arbeitszeit</h2><div class="karten feld">${feld(['woche', 'Stunden pro Woche', 'Std.'])}
@@ -902,7 +936,13 @@
       <p class="fehler" id="lohnfehler">${lohnfehler()}</p>
       ${titel('Lohn', 'Grundlohn: der Lohn ohne Zulage, er steht auf der Abrechnung. Zuschläge gibt es oft nur darauf.')}<div class="karten feld"><div class="paar">${[['stunde', 'Stundenlohn', '€'], ['basis', 'Grundlohn', '€']].map(feld).join('')}</div></div>
       ${titel('Zuschläge', 'Den Nachtzuschlag nur ausfüllen, wenn du einen bekommst.')}<div class="karten feld"><div class="paar">${[['so', 'Sonntag', '%'], ['ft', 'Feiertag', '%']].map(feld).join('')}</div>${feld(['na', 'Nacht', '%'])}
-      <div class="paar"><label>Nacht von<input type="time" data-lohn="nv" value="${esc(daten.lohn.nv || '23:00')}"></label><label>Nacht bis<input type="time" data-lohn="nb" value="${esc(daten.lohn.nb || '06:00')}"></label></div></div>`;
+      <div class="paar"><label>Nacht von<input type="time" data-lohn="nv" value="${esc(daten.lohn.nv || '23:00')}"></label><label>Nacht bis<input type="time" data-lohn="nb" value="${esc(daten.lohn.nb || '06:00')}"></label></div></div>
+      ${titel('Steuer und Abzüge', 'Für das geschätzte Netto im Monat. Alles steht auf deiner Abrechnung. Kinderfreibeträge zum Beispiel 0,5 oder 1. Bei „Kinder“ alle eigenen Kinder, das senkt die Pflegeversicherung.')}<div class="karten feld"><p class="leise">Steuerklasse</p><div class="reiter" role="group" aria-label="Steuerklasse">${[['', 'Keine'], ...'123456'.split('').map(k => [k, k])].map(([k, n]) => wahl('stkl', k, n)).join('')}</div>
+      <div class="paar">${[['kf', 'Kinderfreibeträge', ''], ['kinder', 'Kinder', '']].map(feld).join('')}</div><p class="leise">Kirchensteuer</p><div class="reiter" role="group" aria-label="Kirchensteuer">${wahl('kirche', '', 'Nein')}${wahl('kirche', 'ja', 'Ja')}</div>
+      ${feld(['kvz', 'Zusatzbeitrag deiner Krankenkasse', '%'])}<p class="leise">Steht auf der Internetseite deiner Kasse. Leer bleibt der Durchschnitt von 2,9 %.</p></div>
+      ${titel('Firmenwagen', 'Darfst du ihn privat fahren, zählt jeden Monat ein Teil des Listenpreises als Lohn: 1 %, beim Hybrid 0,5 %, beim Elektroauto 0,25 % (über 100.000 € 0,5 %). Ausgezahlt wird das nicht, es erhöht nur Steuern und Beiträge. Kilometer: einfache Strecke zur ersten Tätigkeitsstätte, je km kommen 0,03 % dazu. In der Zeitarbeit hast du oft keine, dann bleibt es leer. Frag im Zweifel im Büro nach.')}<div class="karten feld"><label>Bruttolistenpreis<span class="mitwert"><input type="text" inputmode="decimal" data-lohn="wagen" value="${esc(daten.lohn.wagen)}" placeholder="leer: kein Firmenwagen" autocomplete="off"><i>€</i></span></label>
+      <p class="leise">Antrieb</p><div class="reiter" role="group" aria-label="Antrieb">${[['', 'Benzin, Diesel'], ['h', 'Hybrid'], ['e', 'Elektro']].map(([k, n]) => wahl('antrieb', k, n)).join('')}</div>
+      <div class="paar">${[['km', 'Kilometer', 'km'], ['zuz', 'Eigene Zuzahlung', '€']].map(feld).join('')}</div></div>`;
   }
   function vSicherung() {
     return `${zurueck()}${titel('Sicherung', 'Speichert Zettel, freie Tage, geprüfte Monate, Unternehmen mit Infos, Vorlage, Name, Lohnangaben und deine Unterschrift in einer Datei. Kundenunterschriften sind nicht dabei.', 'h1')}<section class="papier stand"><span>Letzte Sicherung</span><b>${daten.gesichert ? datum(daten.gesichert) : 'noch keine'}</b></section>
@@ -1056,6 +1096,7 @@
     abrechnung() { $('#abrechnung').click(); },
     pwoeffnen() { const p = $('#pw').value; if (p) pruefeAbrechnung(ansicht.bytes, p); },
     monatauf() { const a = ansicht.a; if (a) { ansicht = { art: 'monat', jahr: a.jahr, monat: a.monat }; zeige(); } else tu.monat(); },
+    lohnwahl(b) { daten.lohn[b.dataset.f] = b.dataset.k; speichern(); zeige(false); },
     lohnart(b) { daten.lohn.art = b.dataset.k; speichern(); zeige(false); },
     nachstunden() { daten.lohn.art = 'stunden'; speichern(); zeige(false); melde('Die App rechnet jetzt mit den echten Stunden.'); },
     uebernimm() {
