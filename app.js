@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 28; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 29; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -263,7 +263,7 @@
       if (!await frage(eins ? 'Ist das PDF verschickt?' : `Sind alle ${signiert.length} PDFs verschickt?`, `In „Dateien“ gesichert zählt auch. Bei „Ja“ wird die Unterschrift des Kunden aus der App gelöscht und steht nur noch im PDF.`, 'Ja, verschickt', 'Noch nicht')) { zeige(); return; }
       signiert.forEach(z => { z.sigK = { datum: z.sigK.datum }; z.geteilt = true; z.fertigAm = datum(heute()); });
     }
-    speichern(); zeige();
+    speichern(); zeige(); fliege();
     melde(signiert.length ? 'Abgeschlossen. Kundenunterschrift gelöscht.' : 'PDF erstellt: ' + dateien[0].name);
   }
 
@@ -362,15 +362,124 @@
 
   function zeige(oben) {
     farben = null;
+    const vorher = oben === false ? [...app.querySelectorAll('#gesamt, [id^="std"]')].map(e => [e.id, e.textContent]) : [];
     if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
     app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
     const tabs = ['woche', 'monat', 'firmen', 'einrichten'].includes(ansicht.art);
+    const zi = ['woche', 'monat', 'firmen', 'einrichten'].indexOf(ansicht.art), zg = $('#tabs .zeiger');
+    if (zi >= 0) { if ($('#tabs').hidden) zg.style.transition = 'none'; zg.style.transform = `translateX(${zi * 100}%)`; void zg.offsetWidth; zg.style.transition = ''; } // gleitet zum neuen Reiter
     $('#tabs').hidden = !tabs; app.classList.toggle('mit-tabs', tabs);
     document.querySelectorAll('#tabs button').forEach(b => b.dataset.akt === ansicht.art ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-    if (oben !== false) { window.scrollTo(0, 0); app.classList.remove('neu'); void app.offsetWidth; app.classList.add('neu'); }
+    if (oben !== false) { window.scrollTo(0, 0); app.classList.remove('neu'); void app.offsetWidth; app.classList.add('neu'); zaehle(); if (ansicht.art === 'woche' || ansicht.art === 'monat') monatGeschafft(); }
+    for (const [id, t] of vorher) { const e = document.getElementById(id); if (e && e.textContent !== t) (id === 'gesamt' ? huepf : rolle)(e); }
     neuLaden();
     if (ansicht.art === 'stift' || ansicht.art === 'ich') { $('#meldung').classList.remove('da'); starteStift(); }
     maleAlle();
+  }
+
+  /* ---------- Animationen ---------- */
+  const bewegung = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // große Zahlen vom zuletzt gezeigten Wert (anfangs 0) zum neuen laufen lassen, unverändert: stehen lassen
+  const zuletzt = {};
+  function zaehle() {
+    const warte = document.documentElement.classList.contains('start') ? 650 : 0, ruhe = !bewegung();
+    app.querySelectorAll('.gross, .ergebnis b, .konto b').forEach((el, i) => {
+      const t = el.firstChild; if (!t || t.nodeType !== 3) return;
+      const m = t.data.match(/\d{1,3}(?:\.\d{3})*,\d{2}/); if (!m) return;
+      const ziel = +m[0].replace(/\./g, '').replace(',', '.'), wo = ansicht.art + (ansicht.art === 'monat' ? reiter : '') + i, von = zuletzt[wo] || 0;
+      zuletzt[wo] = ziel; if (ruhe || von === ziel) return;
+      const vz = /[+−-]\s*$/.exec(t.data.slice(0, m.index)); if (vz && wo in zuletzt && von) leuchte(el, vz[0].trim() === '+');
+      const voll = t.data, vor = voll.slice(0, m.index), nach = voll.slice(m.index + m[0].length);
+      const zahl = x => x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      let start = 0;
+      const schritt = jetzt => {
+        if (!t.isConnected || t.data === voll && start) return; start = start || jetzt + warte;
+        const a = Math.max(0, Math.min(1, (jetzt - start) / 700));
+        t.data = a >= 1 ? voll : vor + zahl(Math.round((von + (ziel - von) * (1 - Math.pow(1 - a, 3))) * 100) / 100) + nach;
+        if (a < 1) requestAnimationFrame(schritt);
+      };
+      t.data = vor + zahl(von) + nach; requestAnimationFrame(schritt);
+    });
+  }
+  // Plus grün, Minus rot kurz aufleuchten lassen
+  function leuchte(el, plus) {
+    const c = plus ? '#2ecc8c' : '#ff5c68'; el.animate([{ color: c, textShadow: `0 0 18px ${c}` }], { duration: 1200, delay: 650, easing: 'ease-out' });
+  }
+  // geänderte Zahl rollt von unten herein, Gesamt hüpft kurz
+  function rolle(el) { if (el && bewegung()) el.animate([{ transform: 'translateY(45%)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.3,1)' }); }
+  function huepf(el) { if (el && bewegung()) el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], { duration: 380, easing: 'ease-out' }); }
+  function setzeZahl(el, text) { if (!el || el.textContent === text) return false; el.textContent = text; return true; }
+  // Feld oder Tag mit Fehler: rot umranden und kurz wackeln
+  function wackle(el) {
+    if (!el) return;
+    el.classList.add('falsch'); el.scrollIntoView({ block: 'center', behavior: bewegung() ? 'smooth' : 'auto' });
+    if (bewegung()) el.animate([{ transform: 'none' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(3px)' }, { transform: 'none' }], { duration: 440, delay: 120, easing: 'ease-out' });
+    if (el.matches('input')) el.addEventListener('input', () => el.classList.remove('falsch'), { once: true }); else setTimeout(() => el.classList.remove('falsch'), 2600);
+  }
+  function zeigeProblem(z, p) {
+    melde(p); if (ansicht.art !== 'zettel' || !daten.name.trim()) return;
+    if (!z.kunde.trim()) return wackle($('[data-feld=kunde]'));
+    if (!z.tage.some(Boolean)) return wackle($('#app .tag'));
+    const i = z.tage.findIndex(t => t && rechne(t).fehler); if (i < 0) return;
+    if (offen !== i) { offen = i; zeige(false); melde(p); }
+    wackle($('#fehler' + i) && $('#fehler' + i).closest('.tag'));
+  }
+  // sanft auf- und zuklappen
+  let klappt = false;
+  function aufklappen(el) {
+    if (!el || !bewegung()) return;
+    const h = el.offsetHeight, s = getComputedStyle(el); el.style.overflow = 'hidden';
+    el.animate([{ height: '0px', paddingTop: '0px', paddingBottom: '0px', marginBottom: '0px', opacity: 0 }, { height: h + 'px', paddingTop: s.paddingTop, paddingBottom: s.paddingBottom, marginBottom: s.marginBottom, opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' }).onfinish = () => { el.style.overflow = ''; };
+  }
+  function zuklappen(el, dann) {
+    if (klappt) return; if (!el || !bewegung()) { dann(); return; }
+    klappt = true; el.style.overflow = 'hidden';
+    el.animate([{ height: el.offsetHeight + 'px', opacity: 1 }, { height: '0px', paddingTop: '0px', paddingBottom: '0px', marginBottom: '0px', opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' }).onfinish = () => { klappt = false; dann(); };
+  }
+  // Warten sichtbar machen
+  function warten(text) {
+    const alt = $('#warten'); if (alt) alt.remove(); if (!text) return;
+    const w = document.createElement('div'); w.id = 'warten'; w.setAttribute('role', 'status'); w.innerHTML = `<i aria-hidden="true"></i>${text}`; document.body.append(w);
+  }
+  // Papierkarte fliegt nach oben weg: PDF ist raus
+  function fliege() {
+    if (!bewegung()) return;
+    const f = document.createElement('div'); f.id = 'flieg'; f.setAttribute('aria-hidden', 'true');
+    f.innerHTML = '<svg viewBox="0 0 60 76"><rect x="2" y="2" width="56" height="72" rx="4" fill="#fff" stroke="#2338c7" stroke-width="3"/><path d="M12 18h22M12 30h36M12 40h36M12 50h24" stroke="#aebcff" stroke-width="4" stroke-linecap="round"/><path d="M30 60h18" stroke="#ffe14d" stroke-width="7"/></svg>';
+    document.body.append(f); setTimeout(() => f.remove(), 1300);
+  }
+  // Sterne zum Glückwunsch
+  function feiern() {
+    if (!bewegung()) return;
+    const s = document.createElement('div'); s.id = 'sterne'; s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = Array.from({ length: 16 }, (_, i) => { const w = i / 16 * 2 * Math.PI + Math.random() * .3, r = 90 + Math.random() * 80; return `<i style="--x:${(Math.cos(w) * r).toFixed(0)}px;--y:${(Math.sin(w) * r).toFixed(0)}px;--c:${['#ffe14d', '#4a62f2', '#2ecc8c', '#ff8a65'][i % 4]};animation-delay:${(Math.random() * .12).toFixed(2)}s"></i>`; }).join('');
+    document.body.append(s); setTimeout(() => s.remove(), 1600);
+  }
+  // Monatsstunden im laufenden Monat erreicht: einmal gratulieren
+  function monatGeschafft() {
+    const w = wochenstd(); if (!w) return;
+    const d = new Date(heute()), j = d.getUTCFullYear(), m = d.getUTCMonth(), k = schluessel(j, m);
+    let schon = []; try { schon = JSON.parse(localStorage.getItem('sz.gefeiert') || '[]'); } catch (e) { }
+    if (!Array.isArray(schon) || schon.includes(k)) return;
+    const s = [...monatstage(j, m).tage.values()].reduce((x, e) => x + e.min + e.frei + e.weg, 0);
+    if (!s || s - w * 260 < -.3) return;
+    try { localStorage.setItem('sz.gefeiert', JSON.stringify([...schon, k].slice(-24))); } catch (e) { return; }
+    setTimeout(() => { feiern(); melde(`Geschafft! Deine Stunden für ${MONATE[m]} sind voll.`); }, document.documentElement.classList.contains('start') ? 1000 : 250);
+  }
+  // grüner Haken, der sich selbst zeichnet
+  function haken() {
+    if (!bewegung()) return;
+    const alt = $('#haken'); if (alt) alt.remove();
+    const h = document.createElement('div'); h.id = 'haken'; h.setAttribute('aria-hidden', 'true');
+    h.innerHTML = '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="54"/><path d="M36 62l16 16 33-36" pathLength="1"/></svg>';
+    document.body.append(h); setTimeout(() => h.remove(), 1400);
+  }
+  // Woche, Monat oder Jahr per Knopf: von der Seite hereingleiten
+  let imWischen = false;
+  function blaettere(richtung) {
+    zeige(); if (imWischen || !bewegung() || !app.animate) return;
+    app.classList.remove('neu'); app.getAnimations().forEach(a => { if (!(window.CSSTransition && a instanceof CSSTransition)) a.cancel(); });
+    app.animate([{ transform: `translateX(${richtung * 70}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
   }
 
   const bild = (d, g = 22) => `<svg width="${g}" height="${g}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -500,7 +609,7 @@
   // Kopf der blauen Tafel: Titel links, Pfeile rechts
   const tafelkopf = (titel, unten, zurueck, vor, mitte = '') => `<div class="woche"><div><h1>${titel}</h1><span>${unten}</span></div>${mitte}<div class="pfeile"><button class="pfeil" data-akt="${zurueck[0]}" aria-label="${zurueck[1]}">${LINKS}</button><button class="pfeil" data-akt="${vor[0]}" aria-label="${vor[1]}">${RECHTS}</button></div></div>`;
   const gross = m => `<p class="gross">${std(m)}<small>Std.</small></p>`;
-  const leer = (titel, text = '', knopf = '') => `<div class="leer">${ZETTELBILD}<b>${titel}</b>${text ? `<p class="leise">${text}</p>` : ''}${knopf}</div>`;
+  const leer = (titel, text = '', knopf = '') => `<div class="leer">${ZETTELBILD.replace('</g></svg>', '</g><g class="stiftchen"><g transform="translate(168 132) rotate(32)"><rect x="-4.500" y="-50" width="9" height="42" rx="2.500" fill="#ffe14d"/><rect x="-4.500" y="-50" width="9" height="9" rx="2.500" fill="#ff8a65"/><path d="M-4.500 -8h9l-4.500 9z" fill="#f3d9b1"/><path d="M-1.500 -2h3l-1.500 3z" fill="#141f5c"/></g></g></svg>')}<b>${titel}</b>${text ? `<p class="leise">${text}</p>` : ''}${knopf}</div>`;
   const zettelkarte = z => `<button class="zettelkarte ${farbe(z.kunde)}" data-akt="oeffne" data-id="${z.id}"><span class="oben">${kuerzel(z.kunde)}<span class="mitte"><b>${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">${esc(z.ort) || 'Einsatzort fehlt'}</span></span><span class="zahl">${std(summe(z))}<small>Std.</small></span></span><span class="unten"><span class="tagreihe" aria-hidden="true">${z.tage.map((t, i) => `<i${t ? ' class="ja"' : ''}>${TAGE[i].slice(0, 2)}</i>`).join('')}</span>${marke(z)}</span></button>`;
 
   function vWoche() {
@@ -825,11 +934,12 @@
 
   /* ---------- Abrechnung prüfen ---------- */
   async function pruefeAbrechnung(bytes, passwort) {
+    warten('Abrechnung wird gelesen …'); await new Promise(r => setTimeout(r, 40));
     try { ansicht = { art: 'abrechnung', a: await Abrechnung.lesen(bytes, passwort) }; }
     catch (e) {
       ansicht = { art: 'abrechnung', bytes: e.message === 'passwort' ? bytes : null, fehler: { passwort: passwort ? 'Das Passwort stimmt nicht.' : '', verschluesselung: 'Diese Art Passwortschutz kann die App nicht öffnen.', unbekannt: 'Darin habe ich keine Abrechnung erkannt. Die App kann nur Abrechnungen lesen, die so aufgebaut sind wie die von LeViva, und keine Fotos oder Scans.' }[e.message] ?? 'Die Datei lässt sich nicht lesen.' };
     }
-    zeige(); const f = $('#pw'); if (f) f.focus();
+    warten(); zeige(); const f = $('#pw'); if (f) f.focus();
   }
   // Was die App für einen Monat kennt, je Tag: gearbeitete Minuten und freie Minuten mit Grund
   function monatstage(jahr, monat) {
@@ -1019,12 +1129,12 @@
   }
 
   const tu = {
-    zurueck() { woche -= 7 * TAG; zeige(); }, vor() { woche += 7 * TAG; zeige(); }, jetzt() { woche = montag(heute()); zeige(); },
+    zurueck() { woche -= 7 * TAG; blaettere(-1); }, vor() { woche += 7 * TAG; blaettere(1); }, jetzt() { const r = Math.sign(montag(heute()) - woche); woche = montag(heute()); r ? blaettere(r) : zeige(); },
     woche() { ansicht = { art: 'woche' }; zeige(); }, einrichten() { ansicht = { art: 'einrichten' }; zeige(); },
     monat() { const d = new Date(woche + 3 * TAG); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; zeige(); },
-    monatvor(_, um = 1) { const d = new Date(Date.UTC(ansicht.jahr, ansicht.monat + um, 1)); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; zeige(); },
+    monatvor(_, um = 1) { const d = new Date(Date.UTC(ansicht.jahr, ansicht.monat + um, 1)); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; blaettere(Math.sign(um)); },
     monatzurueck() { tu.monatvor(null, -1); },
-    reiter(b) { reiter = b.dataset.k; zeige(false); }, lohn() { ansicht = { art: 'lohn', zurueck: ansicht }; zeige(); }, sicherung() { ansicht = { art: 'sicherung', zurueck: ansicht }; zeige(); },
+    reiter(b) { reiter = b.dataset.k; zeige(false); zaehle(); }, lohn() { ansicht = { art: 'lohn', zurueck: ansicht }; zeige(); }, sicherung() { ansicht = { art: 'sicherung', zurueck: ansicht }; zeige(); },
     grund(b) { grund = b.dataset.k; zeige(false); $(`[data-akt=grund][data-k=${grund}]`).focus({ preventScroll: true }); },
     frei(b) {
       const t = woche + b.dataset.i * TAG, weg = grundAm(t) === grund;
@@ -1040,26 +1150,30 @@
     async loeschen() {
       const z = zettel(), leer = !z.kunde && !z.tage.some(Boolean);
       if (!leer && !await frage('Stundenzettel löschen?', `${z.kunde.trim() ? `Der Zettel für ${z.kunde.trim()}` : 'Er'} ist danach weg. Das lässt sich nicht rückgängig machen.`, 'Löschen', 'Abbrechen', 'gefahr')) return;
-      daten.zettel = daten.zettel.filter(a => a !== z); speichern(); tu.woche();
+      daten.zettel = daten.zettel.filter(a => a !== z); speichern();
+      if (!bewegung() || !app.animate) { tu.woche(); return; }
+      app.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(-40px) scale(.94)', opacity: 0 }], { duration: 220, easing: 'ease-in' }).onfinish = () => tu.woche();
     },
     nimm(b) { const k = ansicht.bekannt[b.dataset.i], z = zettel(); z.kunde = k.name; z.ort = k.ort; speichern(); zeige(false); },
     tag(b) {
+      if (klappt) return;
       const i = +b.dataset.i, z = zettel();
-      if (!z.tage[i]) { z.tage[i] = vorschlag(z, i); offen = i; speichern(); } else offen = offen === i ? -1 : i;
-      zeige(false);
+      if (z.tage[i] && offen === i) { zuklappen(b.closest('.tag').querySelector('.taginhalt'), () => { offen = -1; zeige(false); }); return; }
+      if (!z.tage[i]) { z.tage[i] = vorschlag(z, i); speichern(); } offen = i;
+      zeige(false); aufklappen($('#app .tag.auf .taginhalt'));
     },
-    tagweg(b) { zettel().tage[b.dataset.i] = null; offen = -1; speichern(); zeige(false); },
-    pause(b) { zettel().tage[b.dataset.i].p.push(['', '']); speichern(); zeige(false); },
-    pauseweg(b) { zettel().tage[b.dataset.i].p.splice(b.dataset.j, 1); speichern(); zeige(false); },
+    tagweg(b) { zuklappen(b.closest('.taginhalt'), () => { zettel().tage[b.dataset.i] = null; offen = -1; speichern(); zeige(false); }); },
+    pause(b) { if (klappt) return; zettel().tage[b.dataset.i].p.push(['', '']); speichern(); zeige(false); const l = $$('#app .tag.auf .paar.mitweg'); aufklappen(l[l.length - 1]); },
+    pauseweg(b) { zuklappen(b.closest('.paar'), () => { zettel().tage[b.dataset.i].p.splice(b.dataset.j, 1); speichern(); zeige(false); }); },
     ichrein() {
       const z = zettel();
       if (!daten.sig) { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); return; }
       const p = problem(z); if (p) { melde(p); return; }
-      z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false);
+      z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false); if (z.sigK) haken();
     },
     ichraus() { zettel().sigM = null; speichern(); zeige(false); },
     async kunde() {
-      const z = zettel(), p = problem(z); if (p) { melde(p); return; }
+      const z = zettel(), p = problem(z); if (p) { zeigeProblem(z, p); return; }
       const knapp = z.tage.flatMap((x, i) => !x ? [] : [pausenhinweis(x) && 'Zu wenig Pause eingetragen.', ...zeithinweise(z.mo + i * TAG, z)].filter(Boolean).map(h => `${TAGE[i]}: ${h}`));
       if (knapp.length && !await frage('Bitte noch einmal ansehen', knapp.join('\n\n'), 'Trotzdem weiter', 'Zeiten prüfen', 'sanft')) return;
       ansicht = { art: 'kunde', id: z.id }; zeige();
@@ -1069,19 +1183,19 @@
     stift() { ansicht = { art: 'stift', id: ansicht.id }; zeige(); },
     wisch() { striche = []; male($('.pad canvas'), striche); },
     fertig() {
-      if (!genug(striche)) { $('.sagt').textContent = 'Bitte erst im weißen Feld unterschreiben.'; return; }
+      if (!genug(striche)) { $('.sagt').textContent = 'Bitte erst im weißen Feld unterschreiben.'; wackle($('.pad')); return; }
       if (ansicht.art === 'ich') { daten.sig = striche; if (speichern()) tu.abbruch(); return; }
       const z = zettel(); z.sigK = { datum: datum(heute()), s: striche }; merkeKunde(z);
       if (!speichern()) { z.sigK = null; return; }
-      ansicht = { art: 'zettel', id: z.id }; zeige(); melde('Unterschrift gespeichert.');
+      ansicht = { art: 'zettel', id: z.id }; zeige(); if (z.sigM) haken(); melde('Unterschrift gespeichert.');
     },
     async aendern() {
       const z = zettel(); if (!await frage('Zettel ändern?', 'Beide Unterschriften werden entfernt. Der Kunde muss danach neu unterschreiben.', 'Ändern', 'Abbrechen', 'gefahr')) return;
       z.sigK = z.sigM = null; z.geteilt = false; delete z.fertigAm; speichern(); zeige();
     },
-    abgegeben() { const z = zettel(); if (z.sigK) return; z.abgegeben = true; speichern(); zeige(); melde('Als abgegeben markiert.'); },
+    abgegeben() { const z = zettel(); if (z.sigK) return; z.abgegeben = true; speichern(); zeige(); haken(); melde('Als abgegeben markiert.'); },
     nichtabgegeben() { const z = zettel(); delete z.abgegeben; speichern(); zeige(); },
-    teile() { const z = zettel(), p = problem(z); if (p) { melde(p); return; } teilen([z]); },
+    teile() { const z = zettel(), p = problem(z); if (p) { zeigeProblem(z, p); return; } teilen([z]); },
     alle() { teilen(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
     zurwoche(b) { woche = montag(+b.dataset.t); if ('frei' in b.dataset) auf.frei = true; tu.woche(); },
     zumonat(b) { ansicht = { art: 'monat', jahr: ansicht.jahr, monat: +b.dataset.m }; zeige(); },
@@ -1092,7 +1206,7 @@
     },
     nachalle() { const a = ansicht.a; for (const k of Object.keys(daten.nachtrag)) { const d = new Date(+k); if (d.getUTCFullYear() === a.jahr && d.getUTCMonth() === a.monat) delete daten.nachtrag[k]; } speichern(); zeige(false); melde('Übernommene Tage entfernt.'); },
     nachweg() { for (const i of ALLE7) delete daten.nachtrag[woche + i * TAG]; speichern(); zeige(false); melde('Übernommene Stunden entfernt.'); },
-    abhaken() { const a = ansicht.a; daten.geprueft[schluessel(a.jahr, a.monat)] = { am: heute(), konto: a.konto, anders: ansicht.anders }; speichern(); zeige(false); melde(MONATE[a.monat] + ' ist abgehakt.'); },
+    abhaken() { const a = ansicht.a; daten.geprueft[schluessel(a.jahr, a.monat)] = { am: heute(), konto: a.konto, anders: ansicht.anders }; speichern(); zeige(false); feiern(); melde(MONATE[a.monat] + ' ist abgehakt.'); },
     hakenweg() { const a = ansicht.a; delete daten.geprueft[schluessel(a.jahr, a.monat)]; speichern(); zeige(false); },
     abrechnung() { $('#abrechnung').click(); },
     pwoeffnen() { const p = $('#pw').value; if (p) pruefeAbrechnung(ansicht.bytes, p); },
@@ -1125,7 +1239,7 @@
       daten.infos = daten.infos.filter(k => k.name !== ansicht.name); daten.kunden = daten.kunden.filter(k => k.name !== ansicht.name); speichern(); tu.firmen();
     },
     jahr() { ansicht = { art: 'jahr', jahr: ansicht.jahr, monat: ansicht.monat }; zeige(); },
-    jahrvor(_, um = 1) { ansicht.jahr += um; zeige(); }, jahrzurueck() { tu.jahrvor(null, -1); },
+    jahrvor(_, um = 1) { ansicht.jahr += um; blaettere(Math.sign(um)); }, jahrzurueck() { tu.jahrvor(null, -1); },
     jahrzu() { ansicht = { art: 'monat', jahr: ansicht.jahr, monat: ansicht.monat }; zeige(); },
     async monatexcel() {
       const { jahr, monat } = ansicht, b = monatsblatt(jahr, monat); if (!b) { melde('In diesem Monat ist noch nichts eingetragen.'); return; }
@@ -1162,10 +1276,10 @@
     if (!z.quer) return;
     gewischt = Date.now(); if (!los) { schiebe(0, 200); return; }
     const weite = Math.sign(dx) * 130, art = ansicht.art;
-    if (ruhig.matches) { schiebe(0); los(); return; }
+    if (ruhig.matches) { schiebe(0); imWischen = true; try { los(); } finally { imWischen = false; } return; }
     schiebe(weite, 110);
     setTimeout(() => {
-      los(); if (ansicht.art !== art) { schiebe(0); return; } // zurück: übliche Einblendung
+      imWischen = true; try { los(); } finally { imWischen = false; } if (ansicht.art !== art) { schiebe(0); return; } // zurück: übliche Einblendung
       app.classList.remove('neu'); schiebe(-weite); void app.offsetWidth; schiebe(0, 220); // geblättert: von der anderen Seite hereinschieben
     }, 110);
   });
@@ -1179,6 +1293,10 @@
   });
 
   app.addEventListener('toggle', e => { auf[e.target.dataset.auf] = e.target.open; }, true);
+  app.addEventListener('click', e => {
+    const s = e.target.closest('summary'); if (!s || !bewegung()) return;
+    requestAnimationFrame(() => { if (s.parentElement.open) [...s.parentElement.children].filter(c => c !== s).forEach(c => c.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' })); });
+  });
   app.addEventListener('change', e => {
     const k = e.target.dataset.ausgezahlt; if (!k) return;
     const t = e.target.value.trim(), h = zahl(t);
@@ -1202,8 +1320,8 @@
       const t = z.tage[d.tag];
       if (d.p !== undefined) t.p[d.p][d.k] = f.value; else t[d.feld] = f.value;
       const r = rechne(t);
-      $('#std' + d.tag).textContent = r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.';
-      $('#fehler' + d.tag).textContent = r.fehler; $('#hinweis' + d.tag).textContent = tageshinweis(z, +d.tag); $('#gesamt').textContent = std(summe(z)) + ' Std.';
+      if (setzeZahl($('#std' + d.tag), r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.')) rolle($('#std' + d.tag));
+      $('#fehler' + d.tag).textContent = r.fehler; $('#hinweis' + d.tag).textContent = tageshinweis(z, +d.tag); if (setzeZahl($('#gesamt'), std(summe(z)) + ' Std.')) huepf($('#gesamt'));
     }
     speichern();
   });

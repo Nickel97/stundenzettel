@@ -375,9 +375,31 @@ html.start #app.neu *,html.start #app.neu>*{animation-play-state:paused!importan
 /* Leiste unten */
 #tabs{position:fixed;left:14px;right:14px;bottom:max(12px,calc(env(safe-area-inset-bottom) - 10px));z-index:2;max-width:532px;margin:0 auto;background:var(--flaeche);background:color-mix(in srgb,var(--flaeche) 82%,transparent);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);border-radius:32px;box-shadow:0 0 0 1px rgba(90,110,220,.14),0 12px 32px rgba(20,31,92,.22);padding:5px}
 #tabs[hidden]{display:none}
-#tabs div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:600;color:var(--leise);min-height:56px;border-radius:27px;transition:background .2s}
-#tabs button[aria-current]{background:var(--hell);color:var(--blau)}
+#tabs div{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:relative}
+#tabs .zeiger{position:absolute;left:0;top:0;bottom:0;width:25%;border-radius:27px;background:var(--hell);transition:transform .34s cubic-bezier(.3,1.25,.4,1)}
+#tabs button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:600;color:var(--leise);min-height:56px;border-radius:27px;position:relative;transition:color .2s}
+#tabs button[aria-current]{color:var(--blau)}
+#haken{position:fixed;inset:0;z-index:8;display:grid;place-items:center;pointer-events:none;animation:weg .3s .95s ease-in both}
+#haken svg{width:128px;height:128px;filter:drop-shadow(0 14px 30px rgba(15,122,85,.35));animation:stempeln .36s cubic-bezier(.2,1.4,.5,1) both}
+#haken circle{fill:#0f7a55}
+#flieg{position:fixed;left:50%;bottom:30%;width:60px;margin-left:-30px;z-index:8;pointer-events:none;filter:drop-shadow(0 10px 20px rgba(20,31,92,.3));animation:flieg 1.1s cubic-bezier(.5,0,.6,1) both}
+@keyframes flieg{0%{transform:translateY(30px) scale(.5);opacity:0}25%{transform:none;opacity:1}100%{transform:translate(70px,-70vh) rotate(18deg) scale(.7);opacity:0}}
+#sterne{position:fixed;left:50%;top:42%;z-index:8;pointer-events:none}
+#sterne i{position:absolute;width:16px;height:16px;margin:-8px;background:var(--c);clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);animation:stern 1.2s cubic-bezier(.15,.8,.3,1) both}
+@keyframes stern{0%{transform:scale(.2);opacity:1}70%{opacity:1}100%{transform:translate(var(--x),var(--y)) rotate(220deg) scale(1.1);opacity:0}}
+#warten{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:8;display:flex;align-items:center;gap:12px;background:#141f5c;color:#fff;padding:15px 20px;border-radius:20px;font-weight:600;box-shadow:0 12px 32px rgba(20,31,92,.35);animation:daempfen .2s .15s both}
+#warten i{width:22px;height:22px;border-radius:50%;border:3px solid rgba(255,255,255,.3);border-top-color:#ffe14d;animation:dreh .8s linear infinite}
+@keyframes dreh{to{transform:rotate(360deg)}}
+input.falsch{box-shadow:0 0 0 2px var(--rot)}
+.tag.falsch,.pad.falsch{box-shadow:inset 0 0 0 2px var(--rot);border-radius:16px}
+.leer .stiftchen{transform-origin:168px 133px;animation:wackel 2.6s ease-in-out infinite}
+@keyframes wackel{0%,100%{transform:rotate(0)}30%{transform:rotate(-7deg) translateX(-3px)}60%{transform:rotate(5deg) translateX(3px)}}
+.wochenbild>.heute>span{position:relative}
+.wochenbild>.heute>span::after{content:"";position:absolute;left:50%;top:calc(100% + 4px);width:6px;height:6px;margin-left:-3px;border-radius:50%;background:var(--marker);animation:puls 2.2s ease-in-out infinite}
+@keyframes puls{50%{transform:scale(1.7);opacity:.4}}
+.pad::after{transform-origin:left;animation:breite .7s .2s cubic-bezier(.3,.8,.3,1) both}
+.kreuz{animation:stempeln .35s .75s cubic-bezier(.2,1.4,.5,1) both}
+#haken path{fill:none;stroke:#fff;stroke-width:9;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;animation:schreiben .38s .22s ease-out both}
 #meldung{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 20px);max-width:528px;margin:0 auto;background:#141f5c;color:#fff;padding:15px 18px;border-radius:20px;font-size:calc(16*var(--p));font-weight:600;opacity:0;transform:translateY(10px);pointer-events:none;transition:opacity .2s,transform .2s;z-index:4;box-shadow:0 12px 32px rgba(20,31,92,.35)}
 #tabs:not([hidden])~#meldung{bottom:calc(env(safe-area-inset-bottom) + 88px)}
 #meldung.da{opacity:1;transform:none}
@@ -407,6 +429,7 @@ html.start #app.neu *,html.start #app.neu>*{animation-play-state:paused!importan
 <div id="start" aria-hidden="true"><svg viewBox="0 0 220 178"><rect x="52" y="22" width="104" height="134" rx="4" fill="#aebcff" transform="rotate(-9 104 89)"/><g transform="rotate(5 118 90)"><rect x="70" y="24" width="106" height="138" rx="4" fill="#0d1866" opacity=".3"/><rect x="66" y="18" width="106" height="138" rx="4" fill="#fff"/><rect x="78" y="32" width="46" height="8" rx="2" fill="#2338c7"/><path d="M78 53h82M78 65h82M78 77h82M78 89h82" stroke="#cfd8fb" stroke-width="3"/><path d="M130 101h32" stroke="#ffe14d" stroke-width="12"/><path d="M136 101h20" stroke="#141f5c" stroke-width="3.500"/><path d="M78 143h82" stroke="#9aa7e6" stroke-width="1.500"/><path class="zug" d="M84 136c6-17 13-24 15-19 2 6-8 21-3 21 6 0 11-22 17-21 5 1-5 19 1 19 5 0 7-11 12-11s3 9 8 8 9-7 18-9" fill="none" stroke="#1b2c9e" stroke-width="3.200" stroke-linecap="round" pathLength="1"/></g></svg></div>
 <main id="app"></main>
 <nav id="tabs" aria-label="Bereiche" hidden><div>
+<span class="zeiger" aria-hidden="true"></span>
 <button data-akt="woche"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Woche</button>
 <button data-akt="monat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-6M12 20V5M19 20v-9"/></svg>Monat</button>
 <button data-akt="firmen"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6.5A1.5 1.5 0 0 1 5.5 5h7A1.5 1.5 0 0 1 14 6.5V20M14 10h4.5a1.5 1.5 0 0 1 1.5 1.5V20M2.5 20h19M7.500 9h3M7.500 12.500h3M7.500 16h3"/></svg>Unternehmen</button>
