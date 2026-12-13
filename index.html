@@ -238,8 +238,11 @@ td:last-child{font:700 calc(17*var(--p))/1.25 var(--din)}
 .firmentafel dd{margin:0;font:700 34px/1 var(--din)}
 .firmentafel dt{font-size:calc(14*var(--p));margin-top:4px}
 .firmentafel dl>div{display:flex;flex-direction:column}
-.rufknoepfe{display:flex;flex-wrap:wrap;gap:10px}
-.rufknoepfe a{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:50px;margin-top:20px;padding:0 14px;border-radius:17px;background:#141f5c;color:#fff;font-weight:650;font-size:calc(16*var(--p));text-decoration:none;white-space:nowrap}
+.rufknoepfe{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.rufknoepfe:empty{margin:0}
+.rufknoepfe p{flex-basis:100%;margin:0}
+.rufknoepfe a{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:50px;padding:0 14px;border-radius:17px;background:rgba(20,31,92,.13);color:#141f5c;font-weight:650;font-size:calc(16*var(--p));text-decoration:none;white-space:nowrap}
+.rufknoepfe .erst{flex-basis:100%;background:#141f5c;color:#fff}
 .suchfeld{position:relative;margin-bottom:18px}
 .suchfeld svg{position:absolute;left:16px;top:50%;transform:translateY(-50%);color:var(--leise)}
 .suchfeld input#suche{margin:0;height:54px;border-radius:18px;padding-left:46px;background:var(--flaeche);box-shadow:var(--schatten)}

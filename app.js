@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 22; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 23; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -512,7 +512,7 @@
       <h2>Kunde</h2>
       ${!z.kunde && bekannt.length ? `<div class="chips">${bekannt.slice(0, 12).map((k, i) => `<button data-akt="nimm" data-i="${i}">${kuerzel(k.name)}<span>${esc(k.name)}${bekannt.filter(x => x.name === k.name).length > 1 && k.ort ? ', ' + esc(k.ort) : ''}</span></button>`).join('')}</div>` : ''}
       <div class="karten feld"><label>Name des Kunden<input type="text" data-feld="kunde" value="${esc(z.kunde)}" autocomplete="off"></label>
-      <label>Einsatzort<input type="text" data-feld="ort" value="${esc(z.ort)}" autocomplete="off"></label><button class="link" data-akt="firma">Telefon, Adresse und Treffpunkt</button></div>
+      <label>Einsatzort (steht auf dem Stundenzettel)<input type="text" data-feld="ort" value="${esc(z.ort)}" placeholder="Stadt" autocomplete="off"></label><button class="link" data-akt="firma">Route, Telefon und Treffpunkt</button></div>
       ${titel('Arbeitstage', 'Tippe auf einen Tag, um deine Zeiten einzutragen. Alles wird automatisch gespeichert.')}
       <div class="karten ${farbe(z.kunde)}">${z.tage.map((t, i) => vTag(z, t, i)).join('')}<div class="summe"><span>Gesamt</span><mark id="gesamt">${std(summe(z))} Std.</mark></div></div>
       <h2>Unterschriften</h2>
@@ -608,20 +608,21 @@
       : alle.length ? leer('Nichts gefunden', 'Versuch es mit einem anderen Wort.') : leer('Noch keine Unternehmen', 'Sie erscheinen hier, sobald du einen Stundenzettel anlegst.');
   }
   const vFirmen = () => `<h1 class="seite">Unternehmen</h1><div class="suchfeld">${bild(ZEICHEN.lupe, 20)}<input type="text" id="suche" value="${esc(suche)}" placeholder="Name, Ort oder Ansprechpartner" aria-label="Unternehmen suchen" autocomplete="off" enterkeyhint="search"></div><div id="firmenliste">${firmenliste()}</div>`;
+  // Route mit Waze (öffnet die App, ohne Waze die Internetseite) oder Apple Karten. Ziel ist nur die Adresse für die Route; der Einsatzort steht nur auf dem Stundenzettel
   function firmenknoepfe(f) {
-    const tel = (f.info.tel || '').replace(/[^\d+]/g, ''), ort = (f.info.adresse || '').trim() || [...f.orte][0] || '';
-    return `${tel.length > 2 ? `<a href="tel:${tel}">${bild(ZEICHEN.tel, 20)}Anrufen</a>` : ''}${ort ? `<a href="https://maps.apple.com/?q=${encodeURIComponent(ort)}" target="_blank" rel="noopener">${bild(ZEICHEN.karte, 20)}In Karten öffnen</a>` : ''}`;
+    const tel = (f.info.tel || '').replace(/[^\d+]/g, ''), adresse = (f.info.adresse || '').trim(), ziel = encodeURIComponent(adresse);
+    return `${adresse ? `<p>Route nach: ${esc(adresse)}</p><a class="erst" href="https://waze.com/ul?q=${ziel}&amp;navigate=yes" target="_blank" rel="noopener">${bild(ZEICHEN.karte, 20)}Route mit Waze</a><a href="https://maps.apple.com/?q=${ziel}" target="_blank" rel="noopener">Karten</a>` : '<p>Für die Route trag unten die Adresse ein.</p>'}${tel.length > 2 ? `<a href="tel:${tel}">${bild(ZEICHEN.tel, 20)}Anrufen</a>` : ''}`;
   }
   const firma = () => unternehmen().find(f => f.name === ansicht.name) || { name: ansicht.name, orte: new Set(), zettel: [], min: 0, tage: new Set(), info: {} };
   function vFirma() {
-    const f = firma(), i = f.info, ort = [...f.orte][0] || '';
+    const f = firma(), i = f.info;
     return `<div class="kopf"><button class="zurueck" data-akt="firmazu">${LINKS}Zurück</button>${f.zettel.length ? '' : '<button class="link rot" data-akt="firmaweg">Entfernen</button>'}</div>
-      <section class="firmentafel ${farbe(f.name)}"><h1>${esc(f.name)}</h1><p>${[...f.orte].map(esc).join('<br>')}</p>
+      <section class="firmentafel ${farbe(f.name)}"><h1>${esc(f.name)}</h1><p>${[...f.orte].map(o => 'Einsatzort: ' + esc(o)).join('<br>')}</p>
       ${f.zettel.length ? `<dl><div><dd>${f.zettel.length}</dd><dt>Zettel</dt></div><div><dd>${f.tage.size}</dd><dt>${f.tage.size === 1 ? 'Tag' : 'Tage'}</dt></div><div><dd>${std(f.min)}</dd><dt>Stunden</dt></div></dl>` : ''}
       <div class="rufknoepfe" id="firmenknoepfe">${firmenknoepfe(f)}</div></section>
-      ${titel('Infos', 'Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät. Erst wenn du auf „In Karten öffnen“ tippst, bekommt Apple die Adresse.')}<div class="karten feld"><label>Ansprechpartner<input type="text" data-info="person" value="${esc(i.person)}" autocomplete="off"></label>
+      ${titel('Infos', 'Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät. Erst wenn du auf „Route mit Waze“ oder „Karten“ tippst, bekommt Waze oder Apple die Adresse.')}<div class="karten feld"><label>Adresse für die Route<input type="text" data-info="adresse" value="${esc(i.adresse)}" placeholder="Straße, Hausnummer, PLZ, Ort" autocomplete="off"></label>
+      <label>Ansprechpartner<input type="text" data-info="person" value="${esc(i.person)}" autocomplete="off"></label>
       <label>Telefon<input type="tel" data-info="tel" value="${esc(i.tel)}" autocomplete="off"></label>
-      <label>Adresse<input type="text" data-info="adresse" value="${esc(i.adresse)}" placeholder="${esc(ort)}" autocomplete="off"></label>
       <label>Treffpunkt und Notizen<textarea data-info="treff" rows="3" maxlength="1000">${esc(i.treff)}</textarea></label></div>
       ${f.zettel.length ? `<h2>Alle Zettel</h2><div class="karten">${f.zettel.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="kalender"><i>KW</i>${kw(z.mo).nr}</span><span class="mitte"><b>${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</b><span class="leise">${z.geteilt ? 'abgeschlossen' : `<span class="offen">${fehlt(z)}</span>`}</span></span><span class="std">${std(summe(z))}</span>${RECHTS}</button>`).join('')}</div>` : ''}`;
   }
