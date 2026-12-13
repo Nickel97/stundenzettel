@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 31; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 32; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
