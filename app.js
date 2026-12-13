@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 30; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 31; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -380,15 +380,23 @@
   /* ---------- Animationen ---------- */
   const bewegung = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
   // große Zahlen vom zuletzt gezeigten Wert (anfangs 0) zum neuen laufen lassen, unverändert: stehen lassen
-  const zuletzt = {};
+  // Gemerkt je Woche, Monat (mit Reiter) usw., auch über einen Neustart: Was schon so zu sehen war, zählt nicht noch einmal.
+  // Neu gesehene Zahlen erscheinen sofort, nur geänderte laufen vom alten zum neuen Wert.
+  let zuletzt = {}; try { zuletzt = JSON.parse(localStorage.getItem('sz.zahlen') || '{}') || {}; } catch (e) { }
   function zaehle() {
     const warte = document.documentElement.classList.contains('start') ? 650 : 0, ruhe = !bewegung();
+    const seite = ansicht.art + '|' + (ansicht.art === 'woche' ? woche : [ansicht.jahr, ansicht.monat, ansicht.name, ansicht.id].join('.')) + (ansicht.art === 'monat' ? '|' + reiter : '');
+    let neu = false;
     app.querySelectorAll('.gross, .ergebnis b, .konto b').forEach((el, i) => {
       const t = el.firstChild; if (!t || t.nodeType !== 3) return;
       const m = t.data.match(/\d{1,3}(?:\.\d{3})*,\d{2}/); if (!m) return;
-      const ziel = +m[0].replace(/\./g, '').replace(',', '.'), wo = ansicht.art + (ansicht.art === 'monat' ? reiter : '') + i, von = zuletzt[wo] || 0;
-      zuletzt[wo] = ziel; if (ruhe || von === ziel) return;
-      const vz = /[+−-]\s*$/.exec(t.data.slice(0, m.index)); if (vz && wo in zuletzt && von) leuchte(el, vz[0].trim() === '+');
+      const vz = /[+−-]\s*$/.exec(t.data.slice(0, m.index)), minus = !!vz && vz[0].trim() !== '+';
+      const ziel = +m[0].replace(/\./g, '').replace(',', '.'), wert = minus ? -ziel : ziel, wo = seite + '|' + i, alt = zuletzt[wo];
+      if (alt === wert) return; zuletzt[wo] = wert; neu = true;
+      if (ruhe || alt === undefined) return;
+      if (vz) leuchte(el, !minus);
+      if ((alt < 0) !== minus) return; // Vorzeichen gewechselt: nicht zählen, nur aufleuchten
+      const von = Math.abs(alt);
       const voll = t.data, vor = voll.slice(0, m.index), nach = voll.slice(m.index + m[0].length);
       const zahl = x => x.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       let start = 0;
@@ -400,6 +408,7 @@
       };
       t.data = vor + zahl(von) + nach; requestAnimationFrame(schritt);
     });
+    if (neu) { const k = Object.keys(zuletzt); if (k.length > 400) for (const x of k.slice(0, k.length - 400)) delete zuletzt[x]; try { localStorage.setItem('sz.zahlen', JSON.stringify(zuletzt)); } catch (e) { } }
   }
   // Plus grün, Minus rot kurz aufleuchten lassen
   function leuchte(el, plus) {
