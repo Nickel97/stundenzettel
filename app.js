@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 23; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 24; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -66,6 +66,8 @@
     return jahre.get(j);
   }
   const feiertag = ms => feiertage(new Date(ms).getUTCFullYear()).get(ms) || '';
+  // Heiligabend und Silvester sind normale Tage, ab 14 Uhr gilt aber der Feiertagszuschlag (Tarif DGB/GVP § 3.6 und § 6.3)
+  const halbfest = ms => { const d = new Date(ms); return d.getUTCMonth() === 11 && [24, 31].includes(d.getUTCDate()); };
 
   /* ---------- Stunden ---------- */
   const min = t => /^\d\d:\d\d/.test(t || '') ? +t.slice(0, 2) * 60 + +t.slice(3, 5) : null;
@@ -103,7 +105,7 @@
   const schichten = mo => daten.zettel.filter(z => Math.abs(z.mo - mo) <= 7 * TAG).flatMap(z => z.tage.flatMap((x, i) => {
     const r = x && rechne(x), t = z.mo + i * TAG; return r && r.von !== undefined ? [{ z, t, von: t / 6e4 + r.von, bis: t / 6e4 + r.bis, min: r.min }] : [];
   }));
-  // Hinweise für einen Tag: über 10 Stunden, doppelte Zeiten, unter 11 Stunden Ruhe. Nur Hinweise, nichts wird gesperrt.
+  // Hinweise für einen Tag: über 10 Stunden, doppelte Zeiten, unter 10 Stunden Ruhe (Pflege: § 5 Abs. 2 ArbZG, sonst 11). Nur Hinweise, nichts wird gesperrt.
   // Mit „z“ nur Überschneidungen dieses Zettels, ohne „z“ jede Überschneidung genau einmal (am späteren Tag).
   function zeithinweise(t, z) {
     const alle = schichten(montag(t)), da = alle.filter(s => s.t === t), l = []; if (!da.length) return l;
@@ -114,7 +116,7 @@
       l.push(a.z === b.z || z ? `Die Zeiten überschneiden sich am ${tagkurz(b.t)} mit ${a.z === b.z ? 'einer anderen Schicht' : name(b)}.` : `Die Zeiten überschneiden sich: ${name(b)} und ${name(a)}.`);
     }
     const davor = alle.filter(s => s.t < t).sort((x, y) => y.bis - x.bis)[0], ruhe = davor ? Math.min(...da.map(s => s.von)) - davor.bis : 660;
-    if (ruhe >= 0 && ruhe < 660) l.push(`Nach der Schicht am ${tagkurz(davor.t)} sind es nur ${std(ruhe)} Std. Ruhe. Normalerweise müssen es 11 Stunden sein.`);
+    if (ruhe >= 0 && ruhe < 600) l.push(`Nach der Schicht am ${tagkurz(davor.t)} sind es nur ${std(ruhe)} Std. Ruhe. In der Pflege müssen es mindestens 10 Stunden sein.`);
     return l;
   }
   const tageshinweis = (z, i) => [pausenhinweis(z.tage[i]), ...zeithinweise(z.mo + i * TAG, z)].filter(Boolean).join('\n');
@@ -125,10 +127,10 @@
   function besondere(mo, i, t) {
     const r = rechne(t), e = { ...LEERART }, l = daten.lohn; if (r.von === undefined) return e;
     const satz = { so: zahl(l.so) || 0, ft: zahl(l.ft) || 0, na: zahl(l.na) || 0 }, von = min(l.nv) ?? 1380, bis = min(l.nb) ?? 360;
-    const tage = [0, 1].map(k => feiertag(mo + (i + k) * TAG) ? 'ft' : { 5: 'sa', 6: 'so' }[(i + k) % 7] || '');
+    const tage = [0, 1].map(k => feiertag(mo + (i + k) * TAG) ? 'ft' : { 5: 'sa', 6: 'so' }[(i + k) % 7] || ''), halb = [0, 1].map(k => halbfest(mo + (i + k) * TAG));
     for (let m = r.von; m < r.bis; m++) {
       if (r.teile.some(p => m >= p[0] && m < p[1])) continue;
-      const tag = tage[m < 1440 ? 0 : 1], u = m % 1440, p = satz[tag] || 0;
+      const n = m < 1440 ? 0 : 1, u = m % 1440, tag = halb[n] && u >= 840 ? 'ft' : tage[n], p = satz[tag] || 0;
       const nachts = satz.na && (von < bis ? u >= von && u < bis : von > bis && (u >= von || u < bis));
       if (tag) e[tag]++;
       if (nachts) e.na++;
@@ -148,10 +150,10 @@
     const w = wochenstd(); if (!w) return null;
     return Math.round(w * 60 * (5 - [0, 1, 2, 3, 4].filter(i => feiertag(mo + i * TAG)).length) / 5) - ALLE7.reduce((x, i) => x + unbezahlt(mo, i), 0);
   }
-  // Was an einem Tag bis zu einem Fünftel der Wochenstunden fehlt, in Minuten
-  function tagesrest(mo, i) {
+  // Was an einem Tag bis zu einem Fünftel der Wochenstunden (oder bis „soll“ Minuten) fehlt, in Minuten
+  function tagesrest(mo, i, soll) {
     const w = wochenstd(); if (!w) return 0;
-    return Math.max(0, Math.round(w * 12) - daten.zettel.reduce((x, z) => x + (z.mo === mo && z.tage[i] ? rechne(z.tage[i]).min : 0), 0));
+    return Math.max(0, (soll ?? Math.round(w * 12)) - daten.zettel.reduce((x, z) => x + (z.mo === mo && z.tage[i] ? rechne(z.tage[i]).min : 0), 0));
   }
   // Gründe für freie Tage, an allen sieben Tagen (Pflege: Dienst auch am Wochenende): Schlüssel = Feld in „daten“, dazu Name und Wortlaut in Sätzen
   const GRUND = { ohne: ['Kein Einsatz', 'ohne Einsatz'], urlaub: ['Urlaub', 'Urlaub'], krank: ['Krank', 'krank'], abgelehnt: ['Abgelehnt', 'abgelehnt'], ausgleich: ['Ausgleichstag', 'Ausgleich'], frei: ['Frei', 'frei'] };
@@ -159,12 +161,21 @@
   const grundAm = t => festfrei(t) ? '' : Object.keys(GRUND).find(k => daten[k].includes(t)) || '';
   // Selbst abgelehnte Einsätze sind unbezahlt: Sie zählen 0 Stunden und senken das Soll in Woche und Monat
   const unbezahlt = (mo, i) => grundAm(mo + i * TAG) === 'abgelehnt' ? tagesrest(mo, i) : 0;
-  const freiMin = (mo, i) => ZAEHLT.includes(grundAm(mo + i * TAG)) ? tagesrest(mo, i) : 0;
+  const gearbeitet = (mo, i) => daten.zettel.some(z => z.mo === mo && z.tage[i] && rechne(z.tage[i]).min);
+  // Urlaub und Krank zählen laut Tarif DGB/GVP (§ 10) so viel wie im Schnitt ein Arbeitstag in den drei vollen Monaten vor ihrem Beginn,
+  // auf hundertstel Stunden gerundet wie auf der Abrechnung. Mit weniger als 10 Arbeitstagen dort zählt ein Fünftel der Woche.
+  function schnitt(t) {
+    const g = grundAm(t); let s = t; while (grundAm(s - TAG) === g) s -= TAG;
+    const d = new Date(s), bis = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1), von = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 3, 1), tage = new Map();
+    for (const z of daten.zettel) if (z.mo + 6 * TAG >= von && z.mo < bis) z.tage.forEach((x, i) => { const tt = z.mo + i * TAG, m = x ? rechne(x).min : 0; if (m && tt >= von && tt < bis) tage.set(tt, (tage.get(tt) || 0) + m); });
+    return tage.size < 10 ? null : Math.round([...tage.values()].reduce((a, b) => a + b, 0) / tage.size / 60 * 100) / 100 * 60;
+  }
+  const freiMin = (mo, i) => { const g = grundAm(mo + i * TAG); return ZAEHLT.includes(g) ? tagesrest(mo, i, g === 'ohne' ? null : schnitt(mo + i * TAG)) : 0; };
   const freiWoche = mo => ALLE7.reduce((x, i) => x + freiMin(mo, i), 0);
   // „7,00 Std. Urlaub und 14,00 Std. krank“; paare = [Grund, Minuten]
-  function nachGrund(paare, fett) {
+  function nachGrund(paare) {
     const l = Object.keys(GRUND).map(k => [k, paare.reduce((x, p) => x + (p[0] === k ? p[1] : 0), 0)]).filter(x => x[1])
-      .map(([k, m]) => `${fett ? `<b>${std(m)}</b>` : std(m)} Std. ${GRUND[k][1]}`);
+      .map(([k, m]) => `${std(m)} Std. ${GRUND[k][1]}`);
     return l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' + l[l.length - 1] : l[0] || '';
   }
   const wochenpaare = mo => ALLE7.map(i => [grundAm(mo + i * TAG), freiMin(mo, i)]);
@@ -412,7 +423,13 @@
   function plusminus(liste) {
     const s = soll(woche), ohne = freiWoche(woche); if (s === null || (!liste.length && !ALLE7.some(i => grundAm(woche + i * TAG)) && woche + 7 * TAG <= heute())) return '';
     const d = liste.reduce((x, z) => x + summe(z), 0) + ohne - s, ziel = glatt(s) + ' Std.';
-    return `<p class="konto">${d === 0 ? `Genau deine ${ziel}` : d > 0 ? `<b>+${std(d)}</b> über deinen ${ziel}` : woche + 7 * TAG <= heute() ? `<b>−${std(-d)}</b> unter deinen ${ziel}` : `Noch <b>${std(-d)}</b> bis zu deinen ${ziel}`}</p>${ohne ? `<p class="konto leicht">Dazu ${nachGrund(wochenpaare(woche), true)}</p>` : ''}`;
+    return `<p class="konto">${d === 0 ? `Genau deine ${ziel}` : d > 0 ? `<b>+${std(d)}</b> über deinen ${ziel}` : woche + 7 * TAG <= heute() ? `<b>−${std(-d)}</b> unter deinen ${ziel}` : `Noch <b>${std(-d)}</b> bis zu deinen ${ziel}`}</p>`;
+  }
+  // Woraus sich die Wochenstunden zusammensetzen: gearbeitet und jeder markierte Grund mit seinen Tagen
+  function aufstellung(min) {
+    const paare = wochenpaare(woche), tage = f => ALLE7.filter(f).map(i => TAGE[i].slice(0, 2)).join(', '), da = Object.keys(GRUND).filter(k => paare.some(p => p[0] === k)); if (!da.length) return '';
+    const zeile = (zeichen, name, wann, wert) => `<li>${bild(ZEICHEN[zeichen], 19)}<b>${name}</b><span>${wann}</span><em>${wert}</em></li>`;
+    return `<ul class="aufstellung">${min ? zeile('blatt', 'Gearbeitet', tage(i => gearbeitet(woche, i)), std(min)) : ''}${da.map(k => zeile(k, GRUND[k][0], tage(i => paare[i][0] === k), ZAEHLT.includes(k) && !wochenstd() ? '–' : std(paare.reduce((x, p) => x + (p[0] === k ? p[1] : 0), 0)))).join('')}</ul>`;
   }
 
   let grund = 'ohne'; // gerade gewählter Grund
@@ -423,9 +440,8 @@
     return `<details class="karten klappe" data-auf="frei"${auf.frei ? ' open' : ''}><summary class="zeile"><span class="mitte"><b>Nicht gearbeitet?</b>${belegt ? `<span class="freiliste">${belegt}</span>` : '<span class="leise">Frei, Urlaub, krank oder kein Einsatz</span>'}</span>${RECHTS}</summary>
       <div class="feld"><p class="leise">Wähle den Grund und tippe dann die Tage an.</p>
       <div class="gruende" role="group" aria-label="Grund">${Object.keys(GRUND).map(k => `<button data-akt="grund" data-k="${k}" aria-pressed="${k === grund}">${bild(ZEICHEN[k])}<span>${GRUND[k][0].replace('stag', 's&shy;tag')}</span></button>`).join('')}</div>
-      <p class="leise">${ERKLAERT[grund]}${w && ZAEHLT.includes(grund) ? ` Der Tag zählt ${glatt(Math.round(w * 12))} Std. Hast du doch etwas gearbeitet, füllt die App nur den Rest auf.` : ''}${['ausgleich', 'frei'].includes(grund) ? '' : ' Samstag und Sonntag nur antippen, wenn du da Dienst gehabt hättest.'}</p>
+      <p class="leise">${ERKLAERT[grund]}${w && ZAEHLT.includes(grund) ? ` Der Tag zählt ${grund === 'ohne' ? glatt(Math.round(w * 12)) + ' Std.' : `so viele Stunden, wie du in den 3 Monaten davor im Schnitt pro Arbeitstag gearbeitet hast (Tarif). Fehlen dafür Einträge, zählt er ${glatt(Math.round(w * 12))} Std.`} Hast du doch etwas gearbeitet, füllt die App nur den Rest auf.` : ''}${['ausgleich', 'frei'].includes(grund) ? '' : ' Samstag und Sonntag nur antippen, wenn du da Dienst gehabt hättest.'}</p>
       <div class="sieben" role="group" aria-label="Tage">${tage.map(([i, g]) => { const t = woche + i * TAG, f = festfrei(t); return `<button data-akt="frei" data-i="${i}" aria-label="${TAGE[i]}, ${kurz(t)} ${[feiertag(t), g && GRUND[g][0]].filter(Boolean).join(', ')}" aria-pressed="${!!g}"${f ? ' disabled' : ''}><b>${TAGE[i].slice(0, 2)}</b><span>${g ? bild(ZEICHEN[g], 20) : f ? bild(ZEICHEN.fest, 18) : new Date(t).getUTCDate() + '.'}</span></button>`; }).join('')}</div>
-      ${w && da.filter(x => ZAEHLT.includes(x[1])).length > 5 ? `<p class="pause">Das sind zusammen ${std(freiWoche(woche))} Std., mehr als deine ${glatt(Math.round(w * 60))} Std. pro Woche. Markier nur die Tage, an denen du Dienst gehabt hättest.</p>` : ''}
       ${w || !da.some(x => ZAEHLT.includes(x[1])) ? '' : '<p class="pause">Trag noch deine Stunden pro Woche ein, damit die App den Tag mitzählen kann. <button class="link" data-akt="lohn">Jetzt eintragen</button></p>'}</div></details>`;
   }
 
@@ -470,10 +486,11 @@
   function vWoche() {
     const w = kw(woche), liste = daten.zettel.filter(z => z.mo === woche), fertig = liste.filter(bereit), zu = liste.filter(z => z.geteilt).length, feste = TAGE.flatMap((_, i) => feiertag(woche + i * TAG) ? [woche + i * TAG] : []);
     const alt = daten.zettel.filter(z => !z.geteilt && z.mo < montag(heute()) && z.mo !== woche && (z.kunde.trim() || z.tage.some(Boolean))).sort((x, y) => x.mo - y.mo);
-    const eingerichtet = vorlage() && daten.name && daten.sig;
+    const eingerichtet = vorlage() && daten.name && daten.sig, min = liste.reduce((s, z) => s + summe(z), 0);
     return `<section class="tafel">${tafelkopf('KW ' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], woche === montag(heute()) ? '' : '<button class="zurheute" data-akt="jetzt">Heute</button>')}
-      ${gross(liste.reduce((s, z) => s + summe(z), 0))}${plusminus(liste)}
+      ${gross(min + freiWoche(woche))}${plusminus(liste)}
       ${wochenbild(liste)}
+      ${aufstellung(min)}
       ${feste.length ? `<p class="festtag">${feste.map(t => `${bild(ZEICHEN.fest, 18)}${kurz(t)} ${feiertag(t)}`).join('<br>')}</p>` : ''}</section>
       ${istIOS && !alsApp ? '<p class="hinweis">Lege die App zuerst auf den Home-Bildschirm: unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“ tippen. Richte sie erst danach ein, denn die Daten aus Safari werden nicht übernommen.</p>' : ''}
       ${eingerichtet ? '' : '<div class="hinweis">Bevor es losgeht, brauchst du noch deine Vorlage, deinen Namen und deine Unterschrift.<span class="wahlzeile"><button class="link stark" data-akt="einrichten">Jetzt einrichten</button></span></div>'}
@@ -555,11 +572,13 @@
   // Fest: jeden Monat gleich viele bezahlte Stunden, der Rest geht aufs Stundenkonto. Sonst: alles, was im Monat zählt.
   // Zuschläge gibt es für wirklich gearbeitete Stunden, und zwar auf den Grundlohn.
   const festerLohn = () => !!wochenstd() && daten.lohn.art !== 'stunden';
-  function lohnliste(min, art, ohne, fest, weg) {
+  // Mehrarbeitszuschlag (Tarif DGB/GVP § 6.1): 25 % für jede volle Stunde, die mehr als 15 % über der Monatszeit liegt; Urlaub zählt dabei mit
+  function lohnliste(min, art, ohne, fest, weg, urlaub) {
     const l = daten.lohn, satz = zahl(l.stunde), basis = zahl(l.basis) || satz, w = wochenstd(), fix = festerLohn(); if (!satz || !(min + ohne)) return '';
+    const grenze = w ? w * 260 * 1.15 : Infinity, mehr = Math.max(0, Math.floor((min + urlaub - grenze) / 60 + 1e-9));
     const cent = b => Math.round(b * 100 + 1e-6) / 100, stunden = cent((fix ? w * 260 : min + ohne + fest) / 60), grund = cent(stunden * satz), abzug = fix ? cent(weg / 60 * satz) : 0;
-    const extra = [['Sonntagszuschlag', art.zso, zahl(l.so)], ['Feiertagszuschlag', art.zft, zahl(l.ft)], ['Nachtzuschlag', art.zna, zahl(l.na)]].filter(x => x[1] && x[2]).map(([name, m, p]) => [name, m, p, cent(m / 60 * basis * p / 100)]);
-    return `${titel('Lohn, geschätzt', `Nur zum Vergleichen, es gilt deine Abrechnung. ${art.na ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}Andere Zuschläge und geldwerte Vorteile (zum Beispiel ein Firmenwagen) sind nicht dabei.`)}${w || l.art === 'stunden' ? '' : '<p class="leise">Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.</p>'}<p class="ergebnis"><b>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</b> brutto in diesem Monat</p><div class="karten">${posten(fix ? 'Fester Monatslohn' : 'Stundenlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${abzug ? posten('Abgelehnt, unbezahlt', `${std(weg)} Std. × ${euro(satz)}`, '− ' + euro(abzug)) : ''}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} % von ${euro(basis)}`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</span></div></div>`;
+    const extra = [['Sonntagszuschlag', art.zso, zahl(l.so)], ['Feiertagszuschlag', art.zft, zahl(l.ft)], ['Nachtzuschlag', art.zna, zahl(l.na)], ['Mehrarbeitszuschlag', mehr * 60, 25]].filter(x => x[1] && x[2]).map(([name, m, p]) => [name, m, p, cent(m / 60 * basis * p / 100)]);
+    return `${titel('Lohn, geschätzt', `Nur zum Vergleichen, es gilt deine Abrechnung. ${art.na || mehr ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}${mehr ? `Mehrarbeit: jede volle Stunde über ${std(grenze)} Std. im Monat, Urlaub zählt mit. Ob eine dieser Stunden auf einen Sonntag oder Feiertag fällt, trennt die App nicht. ` : ''}Andere Zuschläge und geldwerte Vorteile (zum Beispiel ein Firmenwagen) sind nicht dabei.`)}${w || l.art === 'stunden' ? '' : '<p class="leise">Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.</p>'}<p class="ergebnis"><b>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</b> brutto in diesem Monat</p><div class="karten">${posten(fix ? 'Fester Monatslohn' : 'Stundenlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${abzug ? posten('Abgelehnt, unbezahlt', `${std(weg)} Std. × ${euro(satz)}`, '− ' + euro(abzug)) : ''}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} % von ${euro(basis)}`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</span></div></div>`;
   }
   const tagkurz = t => TAGE[(t - montag(t)) / TAG].slice(0, 2) + ' ' + kurz(t);
   // Freie Tage mit gleichem Grund zusammenfassen; nicht markierte Wochenenden und Feiertage dazwischen trennen nicht
@@ -737,8 +756,8 @@
         <h2>Listen</h2><div class="karten"><button class="zeile" data-akt="jahr"><span class="bildchen">${bild(ZEICHEN.buch)}</span><span class="mitte"><b>Jahresliste ${jahr}</b><span class="leise">Auch für die Steuer</span></span>${RECHTS}</button><button class="zeile" data-akt="monatexcel"><span class="bildchen">${bild(ZEICHEN.liste)}</span><span class="mitte"><b>Excel-Liste ${MONATE[monat]}</b><span class="leise">Jeder Tag in einer Zeile</span></span>${RECHTS}</button></div>`,
       konto: () => !wochenstd() ? leer('Dein Zeitkonto', 'Trag deine Stunden pro Woche ein. Dann siehst du hier Plus- und Minusstunden.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')
         : `${monatsstand(jahr, monat, alles, ohne, fest, weg)}${kontoliste(jahr, monat)}${wochenliste(jahr, monat)}
-        ${art.sa + art.so + art.ft + art.na ? `${titel(`Wochenende${art.na ? ', Feiertage und Nacht' : ' und Feiertage'}`, 'Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag.')}<div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft], ['Nacht', art.na]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div>` : ''}`.trim() || leer('Noch nichts zu rechnen', 'Sobald in diesem Monat etwas eingetragen ist, siehst du hier dein Zeitkonto.'),
-      lohn: () => `${zahl(daten.lohn.stunde) ? lohnliste(alles, art, frei, fest, weg) || '<p class="leise abstand">In diesem Monat sind noch keine Stunden eingetragen.</p>' : leer('Was kommt ungefähr raus?', 'Trag deinen Stundenlohn ein. Dann schätzt die App deinen Bruttolohn.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')}${pruefjahr(jahr, monat)}`
+        ${art.sa + art.so + art.ft + art.na ? `${titel(`Wochenende${art.na ? ', Feiertage und Nacht' : ' und Feiertage'}`, 'Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag. Heiligabend und Silvester zählen ab 14 Uhr als Feiertag.')}<div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft], ['Nacht', art.na]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div>` : ''}`.trim() || leer('Noch nichts zu rechnen', 'Sobald in diesem Monat etwas eingetragen ist, siehst du hier dein Zeitkonto.'),
+      lohn: () => `${zahl(daten.lohn.stunde) ? lohnliste(alles, art, frei, fest, weg, ohne.filter(e => e[2] === 'urlaub').reduce((x, e) => x + e[1], 0)) || '<p class="leise abstand">In diesem Monat sind noch keine Stunden eingetragen.</p>' : leer('Was kommt ungefähr raus?', 'Trag deinen Stundenlohn ein. Dann schätzt die App deinen Bruttolohn.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')}${pruefjahr(jahr, monat)}`
     };
     return `<section class="tafel">${tafelkopf(MONATE[monat], jahr, ['monatzurueck', 'Voriger Monat'], ['monatvor', 'Nächster Monat'])}
       ${gross(alles)}<p class="konto">${tage.size ? `<b>${tage.size}</b> ${tage.size === 1 ? 'Arbeitstag' : 'Arbeitstage'} bei ${liste.length === 1 ? 'einem Unternehmen' : liste.length + ' Unternehmen'}` : 'Noch keine Arbeitstage'}</p>${monatskalender(jahr, monat)}</section>

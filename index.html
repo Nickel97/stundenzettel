@@ -93,7 +93,14 @@ mark{background:var(--marker);color:#141f5c;border-radius:3px;padding:1px 8px;ma
 .gross small{font-size:24px;letter-spacing:0;color:var(--tafel-leise);margin-left:8px}
 .konto{margin:4px 0 0;padding-left:4px;color:var(--tafel-leise);font-size:calc(16*var(--p))}
 .konto b{color:#fff;font-family:var(--din);font-size:calc(18*var(--p))}
-.konto:not(.leicht) b:first-child{background:var(--marker);color:#141f5c;border-radius:4px;padding:1px 7px;margin-right:2px}
+.konto b:first-child{background:var(--marker);color:#141f5c;border-radius:4px;padding:1px 7px;margin-right:2px}
+.aufstellung{list-style:none;margin:16px 0 0;padding:4px 14px;border-radius:18px;background:rgba(255,255,255,.1)}
+.aufstellung li{display:flex;align-items:center;gap:9px;padding:9px 0;font-size:calc(16*var(--p))}
+.aufstellung li+li{border-top:1px solid rgba(255,255,255,.16)}
+.aufstellung svg{flex:none}
+.aufstellung b{font-weight:600}
+.aufstellung span{flex:1;min-width:0;color:var(--tafel-leise);font-size:calc(15*var(--p))}
+.aufstellung em{font:700 calc(18*var(--p))/1 var(--din);font-variant-numeric:tabular-nums}
 .festtag{margin:14px 0 0;padding-left:4px;font-size:calc(15*var(--p));font-weight:600;color:var(--marker)}
 .festtag svg{vertical-align:-3px;margin-right:6px}
 
