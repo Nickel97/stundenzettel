@@ -104,7 +104,7 @@ mark{background:var(--marker);color:#141f5c;border-radius:3px;padding:1px 8px;ma
 .spur{position:relative;width:100%;height:158px;border-radius:12px;background:rgba(255,255,255,.1);overflow:hidden;display:grid;place-items:center;color:#fff}
 .spur i{position:absolute;left:0;right:0;background:var(--f);border-radius:7px}
 .spur.frei{background:repeating-linear-gradient(-45deg,rgba(255,255,255,.2) 0 5px,rgba(255,255,255,.08) 5px 10px)}
-.we .spur{background:rgba(255,255,255,.05)}
+.we .spur:not(.frei){background:rgba(255,255,255,.05)}
 .wochenbild b{font:700 18px/1 var(--din);margin-top:9px;font-variant-numeric:tabular-nums}
 .wochenbild div>span{font-size:13px;font-weight:600;color:var(--tafel-leise)}
 .wochenbild>div:not(.linien)>span{margin-top:4px;padding:2px 7px;border-radius:10px}
@@ -293,14 +293,14 @@ summary svg{transition:transform .2s}
 .freiliste svg{vertical-align:-4px;margin-right:5px}
 .gruende{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .gruende button{padding:6px 2px;-webkit-hyphens:auto;hyphens:auto;overflow-wrap:anywhere;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:74px;border-radius:16px;background:var(--feld);font-size:min(calc(14*var(--p)),3.7vw);font-weight:600}
-.fuenf{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:14px 0 0}
-.fuenf button{min-height:64px;border-radius:16px;background:var(--feld)}
-.fuenf b,.fuenf span{display:grid;place-items:center}
-.fuenf b{font:700 17px/1.2 var(--din)}
-.fuenf span{height:22px;font-size:13px;color:var(--leise)}
-.gruende [aria-pressed=true],.fuenf [aria-pressed=true]{background:var(--voll);color:#fff}
-.fuenf [aria-pressed=true] span{color:inherit}
-.fuenf :disabled{opacity:.55;cursor:default}
+.sieben{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:14px 0 0}
+.sieben button{min-height:64px;border-radius:14px;background:var(--feld)}
+.sieben b,.sieben span{display:grid;place-items:center}
+.sieben b{font:700 17px/1.2 var(--din)}
+.sieben span{height:22px;font-size:13px;color:var(--leise)}
+.gruende [aria-pressed=true],.sieben [aria-pressed=true]{background:var(--voll);color:#fff}
+.sieben [aria-pressed=true] span{color:inherit}
+.sieben :disabled{opacity:.55;cursor:default}
 .zwoelf{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
 .zwoelf button{min-height:56px;border-radius:14px;background:var(--feld);color:var(--leise)}
 .zwoelf b,.zwoelf span{display:grid;place-items:center;font-size:15px;line-height:1.2}
