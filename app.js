@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 19; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 20; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -25,6 +25,18 @@
     const m = $('#meldung'); m.textContent = t; m.classList.add('da');
     clearTimeout(uhr); uhr = setTimeout(() => m.classList.remove('da'), 3500);
   }
+
+  // Rückfrage als Feld von unten; liefert true bei „ja“. Danebentippen oder Escape heißt nein.
+  // art: „gefahr“ = roter Knopf, „sanft“ = „nein“ ist die empfohlene Antwort
+  function frage(titel, text, ja, nein = 'Abbrechen', art = '') {
+    const d = $('#frage'); if (!d.showModal) return Promise.resolve(confirm(titel + '\n\n' + text));
+    if (d.open) return Promise.resolve(false);
+    d.querySelector('h2').textContent = titel; d.querySelector('p').textContent = text;
+    const [a, b] = d.querySelectorAll('button'); a.textContent = ja; b.textContent = nein;
+    d.className = art; a.className = art === 'sanft' ? 'neben' : 'haupt'; b.className = art === 'sanft' ? 'haupt' : 'neben';
+    return new Promise(fertig => { d.returnValue = ''; d.addEventListener('close', () => fertig(d.returnValue === 'ja'), { once: true }); d.showModal(); });
+  }
+  $('#frage').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close('nein'); });
 
   /* ---------- Datum und Kalenderwoche (ISO, Montag bis Sonntag) ---------- */
   const TAG = 864e5;
@@ -218,8 +230,7 @@
     const signiert = liste.filter(bereit);
     if (signiert.length) {
       const eins = signiert.length === 1;
-      if (!confirm((eins ? 'Ist das PDF verschickt oder gesichert?' : 'Sind alle ' + signiert.length + ' PDFs verschickt oder gesichert?')
-        + '\n\nBei „OK“ wird die Unterschrift des Kunden aus der App gelöscht. Sie steht dann nur noch im PDF. Bei „Abbrechen“ kannst du es noch einmal versuchen.')) { zeige(); return; }
+      if (!await frage(eins ? 'Ist das PDF verschickt?' : `Sind alle ${signiert.length} PDFs verschickt?`, `In „Dateien“ gesichert zählt auch. Bei „Ja“ wird die Unterschrift des Kunden aus der App gelöscht und steht nur noch im PDF.`, 'Ja, verschickt', 'Noch nicht')) { zeige(); return; }
       signiert.forEach(z => { z.sigK = { datum: z.sigK.datum }; z.geteilt = true; z.fertigAm = datum(heute()); });
     }
     speichern(); zeige();
@@ -286,13 +297,13 @@
     } catch (e) { if (ansicht === meine) { ansicht.fehler = 'Das Passwort stimmt nicht, oder die Datei ist beschädigt.'; zeige(false); $('#pw').focus(); } return; }
     if (ansicht === meine) { ansicht = { art: 'einrichten' }; zeige(); uebernehmen(j); }
   }
-  function uebernehmen(j) {
+  async function uebernehmen(j) {
     let neu, v;
     try {
       neu = pruefe(j.daten); v = typeof j.vorlage === 'string' && StundenzettelPDF.vorlagePasst(Uint8Array.from(atob(j.vorlage), z => z.charCodeAt(0))) ? j.vorlage : null;
     } catch (e) { melde('Das ist keine gültige Stundenzettel-Sicherung.'); return; }
     const wartet = daten.zettel.filter(bereit).length;
-    if (!confirm(`Sicherung mit ${neu.zettel.length === 1 ? '1 Zettel' : neu.zettel.length + ' Zetteln'} einlesen? Alles, was jetzt in der App steht, wird dadurch ersetzt.${wartet ? '\n\nAchtung: ' + (wartet === 1 ? '1 unterschriebener Zettel ist' : wartet + ' unterschriebene Zettel sind') + ' noch nicht verschickt. Die Kundenunterschrift geht dabei verloren.' : ''}`)) return;
+    if (!await frage('Sicherung einlesen?', `Darin ${neu.zettel.length === 1 ? 'ist 1 Zettel' : `sind ${neu.zettel.length} Zettel`}. Alles, was jetzt in der App steht, wird dadurch ersetzt.${wartet ? `\n\nAchtung: ${wartet === 1 ? '1 unterschriebener Zettel ist' : wartet + ' unterschriebene Zettel sind'} noch nicht verschickt. Die Kundenunterschrift geht dabei verloren.` : ''}`, 'Einlesen und ersetzen', 'Abbrechen', 'gefahr')) return;
     const alt = daten; daten = neu; ansicht = { art: 'einrichten' };
     if (!speichern()) { daten = alt; return; }
     if (v) try { localStorage.setItem('sz.vorlage', v); } catch (e) { /* Vorlage dann von Hand laden */ }
@@ -302,7 +313,7 @@
   /* ---------- Updates ---------- */
   let anmeldung = null, updateDa = false, sofort = false, teiltGerade = false;
   // Neue Version nur übernehmen, wenn gerade nichts unterbrochen wird (alle Eingaben sind dann schon gespeichert)
-  function neuLaden() { if (updateDa && !teiltGerade && (sofort || ansicht.art === 'woche')) location.reload(); }
+  function neuLaden() { if (updateDa && !teiltGerade && !$('#frage').open && (sofort || ansicht.art === 'woche')) location.reload(); }
   async function updateSuchen() {
     if (!anmeldung) { melde('Das geht gerade nicht. Bitte die App neu starten.'); return; }
     sofort = true;
@@ -313,48 +324,104 @@
   }
 
   /* ---------- Ansichten ---------- */
-  let ansicht = { art: 'woche' }, woche = montag(heute()), offen = -1;
+  let ansicht = { art: 'woche' }, woche = montag(heute()), offen = -1, reiter = 'ueberblick'; // reiter: gezeigter Teil des Monats
+  const auf = {}; // geöffnete Klappen
   const zettel = () => daten.zettel.find(z => z.id === ansicht.id);
 
   function zeige(oben) {
-    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
+    farben = null;
+    if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
+    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
     const tabs = ['woche', 'monat', 'firmen', 'einrichten'].includes(ansicht.art);
     $('#tabs').hidden = !tabs; app.classList.toggle('mit-tabs', tabs);
     document.querySelectorAll('#tabs button').forEach(b => b.dataset.akt === ansicht.art ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     if (oben !== false) { window.scrollTo(0, 0); app.classList.remove('neu'); void app.offsetWidth; app.classList.add('neu'); }
     neuLaden();
     if (ansicht.art === 'stift' || ansicht.art === 'ich') { $('#meldung').classList.remove('da'); starteStift(); }
-    if (ansicht.art === 'einrichten' && daten.sig) male($('.klein canvas'), daten.sig, true);
+    maleAlle();
   }
 
-  const bild = (d, g = 22) => `<svg width="${g}" height="${g}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-  const LINKS = bild('<path d="M15 5l-7 7 7 7"/>'), RECHTS = bild('<path d="M9 5l7 7-7 7"/>'), HAKEN = bild('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16);
-  const WEG = bild('<path d="M6 6l12 12M18 6L6 18"/>', 18);
+  const bild = (d, g = 22) => `<svg width="${g}" height="${g}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const LINKS = bild('<path d="M15 5l-7 7 7 7"/>'), RECHTS = bild('<path d="M9 5l7 7-7 7"/>', 20), HAKEN = bild('<path d="M5 12.5l4.5 4.5L19 7.5"/>', 16);
+  const WEG = bild('<path d="M6 6l12 12M18 6L6 18"/>', 18), PLUS = bild('<path d="M12 5.500v13M5.500 12h13"/>', 20);
+  const ZEICHEN = {
+    ohne: '<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10.500h1.500a2.500 2.500 0 0 1 0 5h-1.700M8.500 3.500v2M12.500 3.500v2"/>',
+    urlaub: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>',
+    krank: '<path d="M10 14.200V5.500a2 2 0 0 1 4 0v8.700a4 4 0 1 1-4 0zM12 9.500v7.500"/>',
+    abgelehnt: '<circle cx="12" cy="12" r="8.500"/><path d="M9.200 9.200l5.600 5.600M14.800 9.200l-5.600 5.600"/>',
+    ausgleich: '<path d="M4 9h15l-3.500-3.500M20 15H5l3.500 3.500"/>',
+    fest: '<path d="M12 3.800l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z"/>',
+    tel: '<path d="M6.500 3.500h2.800l1.600 4.200-2 1.500a12 12 0 0 0 5.900 5.900l1.500-2 4.200 1.600v2.800a2 2 0 0 1-2.200 2A16.500 16.500 0 0 1 4.500 5.700a2 2 0 0 1 2-2.200z"/>',
+    karte: '<path d="M12 21s-6.500-5.600-6.500-11a6.500 6.500 0 0 1 13 0c0 5.400-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/>',
+    geld: '<path d="M17 6.500A7 7 0 1 0 17 17.500M4 10.500h9M4 13.500h8"/>',
+    schild: '<path d="M12 3.500l7 2.500v5.500c0 4.300-2.900 7.500-7 9-4.100-1.500-7-4.700-7-9V6z"/><path d="M9 12l2.200 2.200L15 10.300"/>',
+    buch: '<path d="M12 6.500C10.300 5.300 8 4.800 4.500 5v13c3.500-.2 5.800.3 7.500 1.500 1.700-1.200 4-1.700 7.500-1.500V5C16 4.800 13.700 5.300 12 6.500zM12 6.500v13"/>',
+    neu: '<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M19.500 4v4h-4"/>',
+    blatt: '<path d="M7 3.500h7l4 4V19a1.500 1.500 0 0 1-1.500 1.500h-9.500A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500zM9 11.500h6M9 15.500h4"/>',
+    liste: '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><path d="M3.500 9.500h17M3.500 14.500h17M9.500 9.500v10"/>',
+    lupe: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>',
+    haken: '<path d="M5 12.500l4.500 4.500L19 7.500"/>'
+  };
   const punkt = ok => `<span class="punkt${ok ? ' ok' : ''}" aria-hidden="true">${ok ? HAKEN : ''}</span>`;
-  const LEER = bild('<path d="M7 3.5h7l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-9.500A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500zM9 11h6M9 15h4"/>', 48).replace('stroke-width="2.2"', 'stroke-width="1.5"');
-  // Große Zahl + sieben Säulen: Stunden aller Unternehmen je Wochentag
+  // Überschrift mit „i“: Die Erklärung klappt erst beim Antippen auf
+  const titel = (name, text, h = 'h2') => `<details class="info" data-auf="${name}"${auf[name] ? ' open' : ''}><summary><${h}>${name}</${h}><span class="i" aria-hidden="true">i</span><span class="nurvor">, Erklärung</span></summary><p class="leise">${text}</p></details>`;
+  // Zwei Blätter, oben ein unterschriebener Zettel: für leere Ansichten und die Anleitung
+  const ZETTELBILD = '<svg class="zettelbild" viewBox="0 0 220 178" aria-hidden="true"><rect x="52" y="22" width="104" height="134" rx="3" fill="#aebcff" transform="rotate(-9 104 89)"/><g transform="rotate(5 118 90)"><rect x="70" y="24" width="106" height="138" rx="3" fill="#141f5c" opacity=".18"/><rect x="66" y="18" width="106" height="138" rx="3" fill="#fff"/><rect x="78" y="32" width="46" height="8" rx="2" fill="#2338c7"/><path d="M78 53h82M78 65h82M78 77h82M78 89h82" stroke="#cfd8fb" stroke-width="3"/><path d="M130 101h32" stroke="#ffe14d" stroke-width="12"/><path d="M136 101h20" stroke="#141f5c" stroke-width="3.500"/><path d="M78 143h82" stroke="#9aa7e6" stroke-width="1.500"/><path class="schwung" d="M84 136c6-17 13-24 15-19 2 6-8 21-3 21 6 0 11-22 17-21 5 1-5 19 1 19 5 0 7-11 12-11s3 9 8 8 9-7 18-9" fill="none" stroke="#1b2c9e" stroke-width="3.200" stroke-linecap="round" pathLength="1"/></g></svg>';
+
+  // Jedes Unternehmen hat eine feste Farbe (nach dem ersten Einsatz) und ein Kürzel
+  let farben = null;
+  function farbe(name) {
+    if (!farben) {
+      farben = new Map();
+      for (const n of [...[...daten.zettel].sort((a, b) => a.mo - b.mo).map(z => z.kunde.trim()), ...daten.kunden.map(k => k.name), ...daten.infos.map(k => k.name)]) if (n && !farben.has(n)) farben.set(n, farben.size % 6 + 1);
+    }
+    return 'f' + (farben.get((name || '').trim()) || 0);
+  }
+  function kuerzel(name) {
+    const w = (name || '').trim().split(/[\s\-&+.,/]+/).filter(t => /[\p{L}\p{N}]/u.test(t) && !/^(gmbh|mbh|ag|kg|co|ohg|ug|se|und|der|die|das)$/i.test(t));
+    return `<span class="kuerzel ${farbe(name)}" aria-hidden="true">${esc((w.length > 1 ? [...w[0]][0] + [...w[1]][0] : [...(w[0] || '?')].slice(0, 2).join('')).toUpperCase())}</span>`;
+  }
+
+  // Die Woche als Bild: je Tag eine Spur, darauf die Schichten zu ihrer echten Uhrzeit; Pausen sind Lücken
   function wochenbild(liste) {
-    const m = TAGE.map((_, i) => liste.reduce((s, z) => s + (z.tage[i] ? rechne(z.tage[i]).min : 0), 0)), o = TAGE.map((_, i) => m[i] ? 0 : freiMin(woche, i)), max = Math.max(480, ...m, ...o), h = heute();
-    return `<div class="balken" role="img" aria-label="${TAGE.map((t, i) => t + (feiertag(woche + i * TAG) ? ' (' + feiertag(woche + i * TAG) + ')' : '') + (o[i] ? ' ' + GRUND[grundAm(woche + i * TAG)][0] + ', zählt ' + std(o[i]) : ' ' + std(m[i])) + ' Stunden').join(', ')}">${m.map((x, i) =>
-      `<div class="${[woche + i * TAG === h && 'heute', i > 4 && 'frei', feiertag(woche + i * TAG) && 'frei feier'].filter(Boolean).join(' ')}"><div class="saeule"><i${x || o[i] ? `${x ? '' : ' class="ohne"'} style="height:${Math.max(10, Math.round((x || o[i]) / max * 100))}%"` : ' class="null"'}></i></div><span>${TAGE[i].slice(0, 2)}</span></div>`).join('')}</div>`;
+    const tage = TAGE.map((n, i) => {
+      const t = woche + i * TAG, s = liste.filter(z => z.tage[i]).map(z => [z, rechne(z.tage[i])]);
+      return { n, i, t, s, min: s.reduce((x, e) => x + e[1].min, 0), fest: feiertag(t), grund: grundAm(t), frei: freiMin(woche, i) };
+    });
+    const r = tage.flatMap(d => d.s.map(e => e[1])).filter(e => e.von !== undefined), a = Math.min(360, ...r.map(e => Math.floor(e.von / 60) * 60)), b = Math.max(1080, ...r.map(e => Math.ceil(e.bis / 60) * 60));
+    const lage = m => (m - a) / (b - a) * 100, schritt = b - a > 960 ? 360 : b - a > 720 ? 240 : 180, linien = [];
+    for (let m = Math.ceil(a / schritt) * schritt; m <= b; m += schritt) linien.push(m);
+    const worte = d => d.n + (d.fest ? ` (${d.fest})` : '') + (d.grund && !d.min ? ` ${GRUND[d.grund][0]}${d.frei ? `, zählt ${std(d.frei)} Stunden` : ''}` : ` ${std(d.min)} Stunden`);
+    const block = (z, von, bis) => `<i class="${farbe(z.kunde)}" style="top:${lage(von).toFixed(2)}%;height:${(lage(bis) - lage(von)).toFixed(2)}%"></i>`;
+    const spalte = d => {
+      const schicht = d.s.filter(e => e[1].von !== undefined).flatMap(([z, e]) => {
+        const l = []; let v = e.von;
+        for (const p of [...e.teile, [e.bis, e.bis]]) { if (p[0] > v) l.push(block(z, v, p[0])); v = p[1]; }
+        return l;
+      }).join('');
+      const zeichen = schicht ? '' : d.grund ? bild(ZEICHEN[d.grund]) : d.fest ? bild(ZEICHEN.fest) : '';
+      return `<div class="${[d.t === heute() && 'heute', d.i > 4 && 'we', d.fest && 'feier'].filter(Boolean).join(' ')}"><div class="spur${zeichen ? ' frei' : ''}">${schicht}${zeichen}</div><b>${d.min ? glatt(d.min) : d.frei ? glatt(d.frei) : '–'}</b><span>${d.n.slice(0, 2)}</span></div>`;
+    };
+    return `<div class="wochenbild" role="img" aria-label="${tage.map(worte).join(', ')}"><div class="linien">${linien.map(m => `<span style="top:${lage(m).toFixed(2)}%">${m / 60 % 24}</span>`).join('')}</div>${tage.map(spalte).join('')}</div>`;
   }
 
   function plusminus(liste) {
     const s = soll(woche), ohne = freiWoche(woche); if (s === null || (!liste.length && ![0, 1, 2, 3, 4].some(i => grundAm(woche + i * TAG)) && woche + 7 * TAG <= heute())) return '';
     const d = liste.reduce((x, z) => x + summe(z), 0) + ohne - s, ziel = glatt(s) + ' Std.';
-    return `${ohne ? `<p class="konto">Dazu ${nachGrund(wochenpaare(woche), true)}</p>` : ''}<p class="konto">${d === 0 ? `Genau deine ${ziel}` : d > 0 ? `<b>+${std(d)}</b> über deinen ${ziel}` : woche + 7 * TAG <= heute() ? `<b>−${std(-d)}</b> unter deinen ${ziel}` : `Noch <b>${std(-d)}</b> bis zu deinen ${ziel}`}</p>`;
+    return `<p class="konto">${d === 0 ? `Genau deine ${ziel}` : d > 0 ? `<b>+${std(d)}</b> über deinen ${ziel}` : woche + 7 * TAG <= heute() ? `<b>−${std(-d)}</b> unter deinen ${ziel}` : `Noch <b>${std(-d)}</b> bis zu deinen ${ziel}`}</p>${ohne ? `<p class="konto leicht">Dazu ${nachGrund(wochenpaare(woche), true)}</p>` : ''}`;
   }
 
   let grund = 'ohne'; // gerade gewählter Grund
   const ERKLAERT = { ohne: 'Deine Firma hat keinen Einsatz für dich.', urlaub: 'Du hast bezahlten Urlaub.', krank: 'Du bist krankgemeldet.', abgelehnt: 'Du hast einen Einsatz selbst abgelehnt. Der Tag ist unbezahlt.', ausgleich: 'Du hast frei, weil du dafür am Wochenende arbeitest. Der Tag zählt 0 Std., dein fester Lohn bleibt gleich.' };
   function freieTage() {
     const w = wochenstd(), tage = [0, 1, 2, 3, 4].map(i => [i, grundAm(woche + i * TAG)]), da = tage.filter(x => x[1]);
-    return `<h2>Nicht gearbeitet</h2><div class="karten feld"><p class="leise">Wähle den Grund und tippe dann die Tage an.</p>
-      <div class="wahl gruende" role="group" aria-label="Grund">${Object.keys(GRUND).map(k => `<button data-akt="grund" data-k="${k}" class="g-${k}" aria-pressed="${k === grund}">${GRUND[k][0]}</button>`).join('')}</div>
+    const belegt = Object.keys(GRUND).map(k => [k, da.filter(x => x[1] === k)]).filter(x => x[1].length).map(([k, l]) => `<span>${bild(ZEICHEN[k], 18)}${GRUND[k][0]}: ${l.map(x => TAGE[x[0]].slice(0, 2)).join(', ')}</span>`).join('');
+    return `<details class="karten klappe" data-auf="frei"${auf.frei ? ' open' : ''}><summary class="zeile"><span class="mitte"><b>Nicht gearbeitet?</b>${belegt ? `<span class="freiliste">${belegt}</span>` : '<span class="leise">Urlaub, krank oder kein Einsatz</span>'}</span>${RECHTS}</summary>
+      <div class="feld"><p class="leise">Wähle den Grund und tippe dann die Tage an.</p>
+      <div class="gruende" role="group" aria-label="Grund">${Object.keys(GRUND).map(k => `<button data-akt="grund" data-k="${k}" aria-pressed="${k === grund}">${bild(ZEICHEN[k])}${GRUND[k][0]}</button>`).join('')}</div>
       <p class="leise">${ERKLAERT[grund]}${w && ZAEHLT.includes(grund) ? ` Der Tag zählt ${glatt(Math.round(w * 12))} Std. Hast du doch etwas gearbeitet, füllt die App nur den Rest auf.` : ''}</p>
-      <div class="fuenf" role="group" aria-label="Tage">${tage.map(([i, g]) => { const t = woche + i * TAG, f = feiertag(t); return `<button data-akt="frei" data-i="${i}"${g ? ` class="g-${g}"` : ''} aria-label="${TAGE[i]}, ${kurz(t)} ${f || (g ? GRUND[g][0] : '')}" aria-pressed="${!!g}"${f ? ' disabled' : ''}><b>${TAGE[i].slice(0, 2)}</b><span>${f ? 'Feiertag' : kurz(t)}</span></button>`; }).join('')}</div>
-      ${da.length ? `<p class="freiliste">${Object.keys(GRUND).map(k => [k, da.filter(x => x[1] === k)]).filter(x => x[1].length).map(([k, l]) => `<span><i class="g-${k}" aria-hidden="true"></i>${GRUND[k][0]}: ${l.map(x => TAGE[x[0]].slice(0, 2)).join(', ')}</span>`).join('')}</p>` : ''}
-      ${w || !da.some(x => ZAEHLT.includes(x[1])) ? '' : '<p class="pause">Trag noch deine Stunden pro Woche ein, damit die App den Tag mitzählen kann. <button class="link" data-akt="einrichten">Jetzt eintragen</button></p>'}</div>`;
+      <div class="fuenf" role="group" aria-label="Tage">${tage.map(([i, g]) => { const t = woche + i * TAG, f = feiertag(t); return `<button data-akt="frei" data-i="${i}" aria-label="${TAGE[i]}, ${kurz(t)} ${f || (g ? GRUND[g][0] : '')}" aria-pressed="${!!g}"${f ? ' disabled' : ''}><b>${TAGE[i].slice(0, 2)}</b><span>${g ? bild(ZEICHEN[g], 20) : f ? bild(ZEICHEN.fest, 18) : kurz(t)}</span></button>`; }).join('')}</div>
+      ${w || !da.some(x => ZAEHLT.includes(x[1])) ? '' : '<p class="pause">Trag noch deine Stunden pro Woche ein, damit die App den Tag mitzählen kann. <button class="link" data-akt="lohn">Jetzt eintragen</button></p>'}</div></details>`;
   }
 
   // Auffällige Zeiten der Woche, solange dazu noch ein Zettel offen ist
@@ -368,9 +435,8 @@
   }
 
   function marke(z) {
-    if (z.geteilt) return '<span class="marke gut">✓ abgeschlossen</span>';
-    if (bereit(z)) return '<span class="marke blau">PDF sichern</span>';
-    return '<span class="marke">offen</span>';
+    if (z.geteilt) return '<span class="stempel klein">Fertig</span>';
+    return `<span class="marke">${bereit(z) ? 'PDF verschicken' : problem(z) ? 'Unvollständig' : 'Unterschrift fehlt'}</span>`;
   }
   // Was fehlt noch? (kurz, für Listen)
   function fehlt(z) {
@@ -381,77 +447,79 @@
   function schritte(z) {
     const liste = [
       [!problem(z), 'Kunde und Zeiten eingetragen', 'Kunde und Zeiten eintragen'],
-      [!!z.sigM, 'Von dir unterschrieben' + (z.sigM ? ' am ' + z.sigM.datum : ''), 'Deine Unterschrift einfügen'],
-      [!!z.sigK, 'Vom Kunden unterschrieben' + (z.sigK ? ' am ' + z.sigK.datum : ''), 'Kunden unterschreiben lassen'],
-      [z.geteilt, 'PDF gesichert oder verschickt' + (z.fertigAm ? ' am ' + z.fertigAm : ''), 'PDF sichern oder verschicken']];
-    return `<div class="karten schritte">${z.geteilt ? '<p class="fertig">Abgeschlossen</p>' : ''}${liste.map(([ok, ja, nein]) => `<div class="schritt">${punkt(ok)}<span>${ok ? ja : nein + '<span class="nurvor"> (fehlt noch)</span>'}</span></div>`).join('')}</div>`;
+      [!!z.sigM, 'Von dir unterschrieben', 'Deine Unterschrift einfügen'],
+      [!!z.sigK, 'Vom Kunden unterschrieben', 'Kunden unterschreiben lassen'],
+      [z.geteilt, 'PDF gesichert oder verschickt', 'PDF sichern oder verschicken']];
+    return `<div class="karten schritte">${liste.map(([ok, ja, nein]) => `<div class="schritt${ok ? ' ok' : ''}">${punkt(ok)}<span>${ok ? ja : nein + '<span class="nurvor"> (fehlt noch)</span>'}</span></div>`).join('')}</div>`;
   }
 
   const istIOS = /iPhone|iPad/.test(navigator.userAgent);
   const alsApp = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 
+  // Kopf der blauen Tafel: Titel links, Pfeile rechts
+  const tafelkopf = (titel, unten, zurueck, vor, mitte = '') => `<div class="woche"><div><h1>${titel}</h1><span>${unten}</span></div>${mitte}<div class="pfeile"><button class="pfeil" data-akt="${zurueck[0]}" aria-label="${zurueck[1]}">${LINKS}</button><button class="pfeil" data-akt="${vor[0]}" aria-label="${vor[1]}">${RECHTS}</button></div></div>`;
+  const gross = m => `<p class="gross">${std(m)}<small>Std.</small></p>`;
+  const leer = (titel, text = '', knopf = '') => `<div class="leer">${ZETTELBILD}<b>${titel}</b>${text ? `<p class="leise">${text}</p>` : ''}${knopf}</div>`;
+  const zettelkarte = z => `<button class="zettelkarte ${farbe(z.kunde)}" data-akt="oeffne" data-id="${z.id}"><span class="oben">${kuerzel(z.kunde)}<span class="mitte"><b>${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">${esc(z.ort) || 'Einsatzort fehlt'}</span></span><span class="zahl">${std(summe(z))}<small>Std.</small></span></span><span class="unten"><span class="tagreihe" aria-hidden="true">${z.tage.map((t, i) => `<i${t ? ' class="ja"' : ''}>${TAGE[i].slice(0, 2)}</i>`).join('')}</span>${marke(z)}</span></button>`;
+
   function vWoche() {
-    const w = kw(woche), liste = daten.zettel.filter(z => z.mo === woche), fertig = liste.filter(bereit);
-    const zu = liste.filter(z => z.geteilt).length;
+    const w = kw(woche), liste = daten.zettel.filter(z => z.mo === woche), fertig = liste.filter(bereit), zu = liste.filter(z => z.geteilt).length, feste = TAGE.flatMap((_, i) => feiertag(woche + i * TAG) ? [woche + i * TAG] : []);
     const alt = daten.zettel.filter(z => !z.geteilt && z.mo < montag(heute()) && z.mo !== woche && (z.kunde.trim() || z.tage.some(Boolean))).sort((x, y) => x.mo - y.mo);
     const eingerichtet = vorlage() && daten.name && daten.sig;
-    return `<section class="tafel"><div class="woche"><button class="pfeil" data-akt="zurueck" aria-label="Vorige Woche">${LINKS}</button>
-      <div><h1>KW ${w.nr}</h1><span class="leise">${kurz(woche)} – ${datum(woche + 6 * TAG)}</span></div>
-      <button class="pfeil" data-akt="vor" aria-label="Nächste Woche">${RECHTS}</button></div>
-      <p class="gross">${std(liste.reduce((s, z) => s + summe(z), 0))}<small>Std.</small></p>
-      <p class="leise stand">${!liste.length ? 'Noch keine Zettel' : zu === liste.length ? (zu === 1 ? 'Dein Zettel ist abgeschlossen' : `Alle ${zu} Zettel sind abgeschlossen`) : `${zu} von ${liste.length} abgeschlossen`}</p>
+    return `<section class="tafel">${tafelkopf('KW ' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], woche === montag(heute()) ? '' : '<button class="zurheute" data-akt="jetzt">Heute</button>')}
+      ${gross(liste.reduce((s, z) => s + summe(z), 0))}${plusminus(liste)}
       ${wochenbild(liste)}
-      ${TAGE.map((_, i) => feiertag(woche + i * TAG) ? `<p class="festtag">${kurz(woche + i * TAG)} ${feiertag(woche + i * TAG)}</p>` : '').join('')}
-      ${plusminus(liste)}
-      ${woche === montag(heute()) ? '' : '<button class="zurheute" data-akt="jetzt">Zu dieser Woche</button>'}</section>
+      ${feste.length ? `<p class="festtag">${feste.map(t => `${bild(ZEICHEN.fest, 18)}${kurz(t)} ${feiertag(t)}`).join('<br>')}</p>` : ''}</section>
       ${istIOS && !alsApp ? '<p class="hinweis">Lege die App zuerst auf den Home-Bildschirm: unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“ tippen. Richte sie erst danach ein, denn die Daten aus Safari werden nicht übernommen.</p>' : ''}
-      ${eingerichtet ? '' : '<p class="hinweis">Bevor es losgeht, brauchst du noch deine Vorlage, deinen Namen und deine Unterschrift. <button class="link" data-akt="einrichten">Jetzt einrichten</button></p>'}
-      ${eingerichtet && sicherungFaellig() ? `<p class="hinweis">${daten.gesichert ? `Deine letzte Sicherung ist vom ${datum(daten.gesichert)}.` : 'Du hast noch keine Sicherung.'} Geht dein Handy kaputt, wären deine Zettel sonst weg.<span class="wahlzeile"><button class="link" data-akt="sichern">Jetzt sichern</button><button class="link" data-akt="spaeter">Später</button></span></p>` : ''}
-      <button class="haupt plusknopf" data-akt="neu">${bild('<path d="M12 5v14M5 12h14"/>')}Neuer Stundenzettel</button>
-      ${alt.length ? `<h2>Noch nicht abgeschlossen</h2><div class="karten alt">${alt.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="mitte"><b>KW ${kw(z.mo).nr}: ${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">${fehlt(z)}</span></span>${RECHTS}</button>`).join('')}</div>` : ''}
-      ${liste.length ? `<h2>Zettel in KW ${w.nr}</h2>${liste.map(z => `<button class="zettelkarte" data-akt="oeffne" data-id="${z.id}"><span class="oben"><b>${esc(z.kunde) || 'Ohne Namen'}</b>${marke(z)}</span><span class="leise">${[esc(z.ort), std(summe(z)) + ' Std.'].filter(Boolean).join(' · ')}</span><span class="tagreihe" aria-hidden="true">${z.tage.map((t, i) => `<i${t ? ' class="ja"' : ''}>${TAGE[i].slice(0, 2)}</i>`).join('')}</span></button>`).join('')}`
-        : `<div class="leer">${LEER}<b>Noch kein Stundenzettel in dieser Woche</b><p class="leise">Lege für jedes Unternehmen einen eigenen an.</p></div>`}
-      ${fertig.length ? `<button class="neben" data-akt="alle">${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} sichern oder verschicken</button>` : ''}
-      ${pruefliste()}${freieTage()}`;
+      ${eingerichtet ? '' : '<div class="hinweis">Bevor es losgeht, brauchst du noch deine Vorlage, deinen Namen und deine Unterschrift.<span class="wahlzeile"><button class="link stark" data-akt="einrichten">Jetzt einrichten</button></span></div>'}
+      ${eingerichtet && sicherungFaellig() ? `<div class="hinweis">${daten.gesichert ? `Deine letzte Sicherung ist vom ${datum(daten.gesichert)}.` : 'Du hast noch keine Sicherung.'} Geht dein Handy kaputt, wären deine Zettel sonst weg.<span class="wahlzeile"><button class="link" data-akt="sichern">Jetzt sichern</button><button class="link zart" data-akt="spaeter">Später</button></span></div>` : ''}
+      ${liste.length ? `<div class="titel"><h2>Stundenzettel<small>${zu === liste.length ? (zu === 1 ? 'Dein Zettel ist abgeschlossen' : `Alle ${zu} Zettel sind abgeschlossen`) : `${zu} von ${liste.length} abgeschlossen`}</small></h2><button class="plusknopf${fertig.length ? ' zart' : ''}" data-akt="neu">${PLUS}Neuer Zettel</button></div>${liste.map(zettelkarte).join('')}`
+        : leer('Noch kein Stundenzettel in dieser Woche', 'Lege für jedes Unternehmen einen eigenen an.', `<button class="${eingerichtet ? 'haupt' : 'neben'}" data-akt="neu">${PLUS}Neuer Stundenzettel</button>`)}
+      ${fertig.length ? `<button class="haupt" data-akt="alle">${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} verschicken</button>` : ''}
+      ${alt.length ? `<h2>Noch nicht abgeschlossen</h2><div class="karten">${alt.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}">${kuerzel(z.kunde)}<span class="mitte"><b>${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">KW ${kw(z.mo).nr}, <span class="offen">${fehlt(z)}</span></span></span>${RECHTS}</button>`).join('')}</div>` : ''}
+      ${pruefliste()}<div class="abstand">${freieTage()}</div>`;
   }
 
-  function tabelle(z) {
-    return `<div class="karten"><table><tr><th>Tag</th><th>Zeit</th><th>Pause</th><th>Std.</th></tr>${z.tage.map((t, i) => {
+  // Der Zettel als Blatt Papier: So sieht ihn auch der Kunde. Unterschriften werden nur gezeichnet, nicht zusätzlich gespeichert.
+  function blatt(z, recht) {
+    const feld = (wer, s, k) => `<div><div class="sigraum">${s && s.s ? `<canvas data-sig="${k}" aria-hidden="true"></canvas>` : s ? `<span class="stempel">Fertig<small>${z.fertigAm || s.datum}</small></span>` : ''}</div><span>${wer}${s ? `<br>${s.datum}` : ''}</span></div>`;
+    return `<section class="papier"><div class="blattkopf"><span>Stundenzettel</span><span>KW ${kw(z.mo).nr}, ${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</span></div>
+      <h2>${esc(z.kunde)}</h2><p class="leise">${z.ort ? esc(z.ort) + '<br>' : ''}Mitarbeiter: ${esc(daten.name)}</p>
+      <table><tr><th>Tag</th><th>Zeit</th><th>Pause</th><th>Std.</th></tr>${z.tage.map((t, i) => {
       if (!t) return '';
       const r = rechne(t);
       return `<tr><td>${TAGE[i].slice(0, 2)} ${kurz(z.mo + i * TAG)}</td><td>${r.ohne ? '' : esc(t.von) + '–' + esc(t.bis)}${t.sonst ? `<div class="leise">${esc(t.sonst)}</div>` : ''}</td><td>${t.p.filter(p => p[0] && p[1]).map(p => esc(p[0]) + '–' + esc(p[1])).join('<br>')}</td><td>${r.ohne ? '' : std(r.min)}</td></tr>`;
-    }).join('')}</table><div class="summe"><span>Gesamt</span><span>${std(summe(z))} Std.</span></div></div>`;
+    }).join('')}</table><div class="summe"><span>Gesamt</span><mark>${std(summe(z))} Std.</mark></div>
+      ${recht ? `<p class="recht">${RECHT}</p>` : `<div class="sigfelder">${feld('Mitarbeiter', z.sigM, 'm')}${feld('Kunde', z.sigK, 'k')}</div>`}</section>`;
   }
 
   function vZettel() {
     const z = zettel(), w = kw(z.mo);
-    const kopf = `<div class="kopf"><button class="link zurueck" data-akt="woche">${LINKS}KW ${w.nr}</button><button class="link rot" data-akt="loeschen">Löschen</button></div>`;
-    if (z.sigK) return kopf + `<h1>${esc(z.kunde)}</h1><p class="leise">${esc(z.ort)}</p>${tabelle(z)}<button class="link" data-akt="firma">Telefon, Adresse und Treffpunkt</button>
-      ${schritte(z)}
-      ${z.geteilt ? '<p class="leise">Die Unterschrift des Kunden steht nur noch im PDF, nicht mehr in der App.</p>' : z.sigM ? `<button class="haupt" data-akt="teile">PDF sichern oder verschicken</button><p class="leise">Dateiname: ${esc(dateiname(z))}</p>` : '<button class="haupt" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
-      <button class="neben" data-akt="aendern">Ändern</button>`;
+    const kopf = `<div class="kopf"><button class="zurueck" data-akt="woche">${LINKS}KW ${w.nr}</button><button class="link rot" data-akt="loeschen">Löschen</button></div>`;
+    if (z.sigK) return kopf + `${blatt(z)}
+      ${z.geteilt ? '<p class="leise">Abgeschlossen. Die Unterschrift des Kunden steht nur noch im PDF, nicht mehr in der App.</p>' : `${z.sigM ? `<button class="haupt" data-akt="teile">PDF sichern oder verschicken</button><p class="leise klein">${esc(dateiname(z))}</p>` : '<button class="haupt" data-akt="ichrein">Meine Unterschrift einfügen</button>'}${schritte(z)}`}
+      <div class="doppelt"><button class="neben" data-akt="firma">Infos zum Kunden</button><button class="neben" data-akt="aendern">Ändern</button></div>`;
 
     const namen = new Set(), bekannt = [...daten.kunden, ...daten.zettel.filter(a => a !== z && a.kunde.trim()).map(a => ({ name: a.kunde.trim(), ort: a.ort.trim() }))]
       .filter(k => { const s = k.name + '|' + k.ort; return !namen.has(s) && namen.add(s); });
     ansicht.bekannt = bekannt;
     return kopf + `<h1>${z.kunde.trim() ? 'Stundenzettel' : 'Neuer Stundenzettel'}</h1><p class="leise">KW ${w.nr}, ${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</p>
       <h2>Kunde</h2>
-      ${!z.kunde && bekannt.length ? `<div class="chips">${bekannt.slice(0, 12).map((k, i) => `<button data-akt="nimm" data-i="${i}">${esc(k.name)}${bekannt.filter(x => x.name === k.name).length > 1 && k.ort ? ', ' + esc(k.ort) : ''}</button>`).join('')}</div>` : ''}
+      ${!z.kunde && bekannt.length ? `<div class="chips">${bekannt.slice(0, 12).map((k, i) => `<button data-akt="nimm" data-i="${i}">${kuerzel(k.name)}<span>${esc(k.name)}${bekannt.filter(x => x.name === k.name).length > 1 && k.ort ? ', ' + esc(k.ort) : ''}</span></button>`).join('')}</div>` : ''}
       <div class="karten feld"><label>Name des Kunden<input type="text" data-feld="kunde" value="${esc(z.kunde)}" autocomplete="off"></label>
       <label>Einsatzort<input type="text" data-feld="ort" value="${esc(z.ort)}" autocomplete="off"></label><button class="link" data-akt="firma">Telefon, Adresse und Treffpunkt</button></div>
-      <h2>Arbeitstage</h2>
-      <div class="karten">${z.tage.map((t, i) => vTag(z, t, i)).join('')}<div class="summe"><span>Gesamt</span><span id="gesamt">${std(summe(z))} Std.</span></div></div>
-      <p class="leise">Deine Eingaben werden automatisch gespeichert.</p>
+      ${titel('Arbeitstage', 'Tippe auf einen Tag, um deine Zeiten einzutragen. Alles wird automatisch gespeichert.')}
+      <div class="karten ${farbe(z.kunde)}">${z.tage.map((t, i) => vTag(z, t, i)).join('')}<div class="summe"><span>Gesamt</span><mark id="gesamt">${std(summe(z))} Std.</mark></div></div>
       <h2>Unterschriften</h2>
-      ${z.sigM ? `<p class="leise">Du hast am ${z.sigM.datum} unterschrieben. <button class="link" data-akt="ichraus">Entfernen</button></p>` : '<button class="neben" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
+      ${z.sigM ? `<div class="karten feld meine"><div class="sigraum papierfeld"><canvas data-sig="m" aria-hidden="true"></canvas></div><span class="mitte">Du hast am ${z.sigM.datum} unterschrieben.</span><button class="link rot" data-akt="ichraus">Entfernen</button></div>` : '<button class="neben" data-akt="ichrein">Meine Unterschrift einfügen</button>'}
       <button class="haupt" data-akt="kunde">Kunden unterschreiben lassen</button>
       <button class="link breit" data-akt="teile">Ohne Kundenunterschrift als PDF teilen</button>`;
   }
 
   function vTag(z, t, i) {
-    const auf = t && offen === i, r = t && rechne(t);
-    return `<div class="tag${t ? ' ja' : ''}${i === 6 || feiertag(z.mo + i * TAG) ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender">${kurz(z.mo + i * TAG).slice(0, 2)}</span><b>${TAGE[i]}${feiertag(z.mo + i * TAG) ? `<small class="fest">${feiertag(z.mo + i * TAG)}</small>` : i > 4 ? '<small>Wochenende</small>' : ''}</b>
-      ${t ? `<span class="std" id="std${i}">${r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.'}</span>` : '<span class="plus">Eintragen</span>'}</button>
+    const auf = t && offen === i, r = t && rechne(t), tag = z.mo + i * TAG, fest = feiertag(tag), zeit = t && !auf && r.von !== undefined ? `${esc(t.von)} – ${esc(t.bis)}` : '';
+    return `<div class="tag${t ? ' ja' : ''}${auf ? ' auf' : ''}${i === 6 || fest ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender"><i>${TAGE[i].slice(0, 2)}</i>${kurz(tag).slice(0, 2)}</span><span class="mitte"><b>${TAGE[i]}</b>${fest || zeit || i > 4 ? `<small${fest ? ' class="fest"' : ''}>${[fest, zeit].filter(Boolean).join(', ') || 'Wochenende'}</small>` : ''}</span>
+      ${t ? `<span class="std" id="std${i}">${r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.'}</span>` : `<span class="plus">${PLUS}<span class="nurvor">Eintragen</span></span>`}</button>
       ${auf ? `<div class="taginhalt"><div class="paar"><label>Beginn<input type="time" data-tag="${i}" data-feld="von" value="${esc(t.von)}"></label><label>Ende<input type="time" data-tag="${i}" data-feld="bis" value="${esc(t.bis)}"></label></div>
       ${t.p.map((p, j) => `<div class="paar mitweg"><label>${t.p.length > 1 ? j + 1 + '. ' : ''}Pause von<input type="time" data-tag="${i}" data-p="${j}" data-k="0" value="${esc(p[0])}"></label><label>bis<input type="time" data-tag="${i}" data-p="${j}" data-k="1" value="${esc(p[1])}"></label><button class="weg" data-akt="pauseweg" data-i="${i}" data-j="${j}" aria-label="${t.p.length > 1 ? j + 1 + '. ' : ''}Pause entfernen">${WEG}</button></div>`).join('')}
       <label>Sonstiges<input type="text" data-tag="${i}" data-feld="sonst" value="${esc(t.sonst)}" autocomplete="off"></label>
@@ -461,20 +529,19 @@
 
   function vPruefen() {
     const z = zettel();
-    return `<div class="kopf"><button class="link" data-akt="abbruch">Abbrechen</button></div>
-      <h1>Bitte prüfen und unterschreiben</h1>
-      <p><b>${esc(z.kunde)}</b>${z.ort ? ', ' + esc(z.ort) : ''}<br><span class="leise">Mitarbeiter: ${esc(daten.name)}, KW ${kw(z.mo).nr}</span></p>${tabelle(z)}
-      <p class="recht">${RECHT}</p><p class="recht">Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.</p>
-      <button class="haupt" data-akt="stift">Jetzt unterschreiben</button>`;
+    return `<div class="kopf"><button class="zurueck ohne" data-akt="abbruch">Abbrechen</button></div>
+      <h1>Bitte prüfen und unterschreiben</h1>${blatt(z, true)}
+      <button class="haupt" data-akt="stift">Jetzt unterschreiben</button>
+      <p class="leise">Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.</p>`;
   }
 
   // Ganzer Bildschirm im Querformat. Wird das iPhone hochkant gehalten (oder ist die
   // Drehsperre an), dreht das CSS den Inhalt; siehe „.quer“ und stelle().
   function vStift() {
     const z = ansicht.art === 'stift' && zettel();
-    return `<div class="quer"><div class="blatt"><div class="leiste"><button class="link" data-akt="abbruch">Abbrechen</button><button class="link" data-akt="wisch">Neu ansetzen</button></div>
-      <div class="pad"><canvas aria-label="Feld für die Unterschrift"></canvas></div>
-      <div class="leiste"><span class="wer">${z ? `${esc(z.kunde)}, KW ${kw(z.mo).nr}, ${std(summe(z))} Std.` : 'Deine Unterschrift'}</span><button class="haupt" data-akt="fertig">${z ? 'Bestätigen' : 'Speichern'}</button></div></div></div>`;
+    return `<div class="quer"><div class="blatt"><div class="leiste"><button class="link" data-akt="abbruch">Abbrechen</button><span class="wer">${z ? `${esc(z.kunde)}, KW ${kw(z.mo).nr}, ${std(summe(z))} Std.` : 'Deine Unterschrift'}</span><button class="link" data-akt="wisch">Neu ansetzen</button></div>
+      <div class="pad"><canvas aria-label="Feld für die Unterschrift"></canvas><span class="kreuz" aria-hidden="true">${WEG}</span></div>
+      <div class="leiste"><span class="sagt" role="status">Unterschreib mit dem Finger auf der Linie.</span><button class="haupt" data-akt="fertig">${z ? 'Bestätigen' : 'Speichern'}</button></div></div></div>`;
   }
 
   const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -487,8 +554,7 @@
     const l = daten.lohn, satz = zahl(l.stunde), basis = zahl(l.basis) || satz, w = wochenstd(), fix = festerLohn(); if (!satz || !(min + ohne)) return '';
     const cent = b => Math.round(b * 100 + 1e-6) / 100, stunden = cent((fix ? w * 260 : min + ohne + fest) / 60), grund = cent(stunden * satz), abzug = fix ? cent(weg / 60 * satz) : 0;
     const extra = [['Sonntagszuschlag', art.zso, zahl(l.so)], ['Feiertagszuschlag', art.zft, zahl(l.ft)], ['Nachtzuschlag', art.zna, zahl(l.na)]].filter(x => x[1] && x[2]).map(([name, m, p]) => [name, m, p, cent(m / 60 * basis * p / 100)]);
-    return `<h2>Lohn, geschätzt</h2><div class="karten">${posten(fix ? 'Fester Monatslohn' : 'Stundenlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${abzug ? posten('Abgelehnt, unbezahlt', `${std(weg)} Std. × ${euro(satz)}`, '− ' + euro(abzug)) : ''}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} % von ${euro(basis)}`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</span></div></div>
-      <p class="leise">Nur zum Vergleichen, es gilt deine Abrechnung. ${art.na ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}${w || l.art === 'stunden' ? 'Andere Zuschläge und geldwerte Vorteile (zum Beispiel ein Firmenwagen) sind nicht dabei.' : 'Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.'}</p>`;
+    return `${titel('Lohn, geschätzt', `Nur zum Vergleichen, es gilt deine Abrechnung. ${art.na ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}Andere Zuschläge und geldwerte Vorteile (zum Beispiel ein Firmenwagen) sind nicht dabei.`)}${w || l.art === 'stunden' ? '' : '<p class="leise">Trag unter „Einrichten“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.</p>'}<p class="ergebnis"><b>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</b> brutto in diesem Monat</p><div class="karten">${posten(fix ? 'Fester Monatslohn' : 'Stundenlohn', `${std(stunden * 60)} Std. × ${euro(satz)}`, euro(grund))}${abzug ? posten('Abgelehnt, unbezahlt', `${std(weg)} Std. × ${euro(satz)}`, '− ' + euro(abzug)) : ''}${extra.map(([name, m, p, b]) => posten(name, `${std(m)} Std. × ${String(p).replace('.', ',')} % von ${euro(basis)}`, '+ ' + euro(b))).join('')}<div class="summe"><span>Brutto</span><span>${euro(extra.reduce((x, e) => x + e[3], grund - abzug))}</span></div></div>`;
   }
   const tagkurz = t => TAGE[(t - montag(t)) / TAG].slice(0, 2) + ' ' + kurz(t);
   // Freie Tage mit gleichem Grund zusammenfassen; Wochenenden und Feiertage dazwischen trennen nicht
@@ -504,18 +570,16 @@
   function monatsstand(jahr, monat, min, tage, fest, weg) {
     const w = wochenstd(), ohne = tage.reduce((x, e) => x + e[1], 0); if (!w || !(min + ohne)) return '';
     const ziel = w * 260 - weg, d = min + ohne + fest - ziel, vorbei = Date.UTC(jahr, monat + 1, 1) <= heute(), konto = festerLohn() && !Number.isFinite((daten.geprueft[schluessel(jahr, monat)] || {}).konto);
-    return `<h2>Dein Monat</h2><div class="karten">${posten('Gearbeitet', '', std(min) + ' Std.')}${Object.keys(GRUND).map(k => [GRUND[k][0], tage.reduce((x, e) => x + (e[2] === k ? e[1] : 0), 0)]).filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}${fest ? posten('Feiertage frei', '', std(fest) + ' Std.') : ''}<div class="summe"><span>Zusammen</span><span>${std(min + ohne + fest)} Std.</span></div></div>
-      <p>${Math.abs(d) < .3 ? `Genau deine ${std(ziel)} Std. im Monat` : d > 0 ? `<b>+${std(d)} Std.</b> ${konto ? 'aufs Stundenkonto' : `über deinen ${std(ziel)} Std. im Monat`}` : vorbei ? `<b>−${std(-d)} Std.</b> ${konto ? 'vom Stundenkonto' : `unter deinen ${std(ziel)} Std. im Monat`}` : `Noch <b>${std(-d)}</b> bis zu deinen ${std(ziel)} Std. im Monat`}</p>
-      <p class="leise">${weg ? `Abgelehnte Einsätze sind abgezogen: Diesen Monat sind es ${std(ziel)} statt ${std(w * 260)} Std. ` : ''}${std(w * 260)} Std. sind der Durchschnitt übers Jahr. In kurzen Monaten landest du auch bei voller Arbeitszeit etwas darunter, in langen darüber. Das stimmt nur, wenn alle Zettel und freien Tage des Monats in der App sind.</p>`;
+    return `${titel('Dein Monat', `${weg ? `Abgelehnte Einsätze sind abgezogen: Diesen Monat sind es ${std(ziel)} statt ${std(w * 260)} Std. ` : ''}${std(w * 260)} Std. sind der Durchschnitt übers Jahr. In kurzen Monaten landest du auch bei voller Arbeitszeit etwas darunter, in langen darüber. Das stimmt nur, wenn alle Zettel und freien Tage des Monats in der App sind.`)}<p class="ergebnis">${Math.abs(d) < .3 ? `<b>±0,00 Std.</b> genau deine ${std(ziel)} Std. im Monat` : d > 0 ? `<b>+${std(d)} Std.</b> ${konto ? 'aufs Stundenkonto' : `über deinen ${std(ziel)} Std. im Monat`}` : vorbei ? `<b>−${std(-d)} Std.</b> ${konto ? 'vom Stundenkonto' : `unter deinen ${std(ziel)} Std. im Monat`}` : `<b>${std(-d)} Std.</b> fehlen noch bis zu deinen ${std(ziel)} Std. im Monat`}</p><div class="karten">${posten('Gearbeitet', '', std(min) + ' Std.')}${Object.keys(GRUND).map(k => [GRUND[k][0], tage.reduce((x, e) => x + (e[2] === k ? e[1] : 0), 0)]).filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}${fest ? posten('Feiertage frei', '', std(fest) + ' Std.') : ''}<div class="summe"><span>Zusammen</span><span>${std(min + ohne + fest)} Std.</span></div></div>`;
   }
   function wochenliste(jahr, monat) {
     if (!wochenstd()) return '';
     const wochen = [...new Set([...daten.zettel.map(z => z.mo), ...Object.keys(GRUND).flatMap(k => daten[k]).map(montag)])].filter(mo => { const d = new Date(mo + 3 * TAG); return d.getUTCFullYear() === jahr && d.getUTCMonth() === monat; }).sort((a, b) => a - b)
       .map(mo => ({ mo, ist: daten.zettel.filter(z => z.mo === mo).reduce((s, z) => s + summe(z), 0) + freiWoche(mo), frei: nachGrund(wochenpaare(mo)), vorbei: mo + 7 * TAG <= heute() })).filter(w => w.ist || [0, 1, 2, 3, 4].some(i => grundAm(w.mo + i * TAG)));
     if (!wochen.length) return '';
-    const vz = d => (d < 0 ? '−' : d ? '+' : '±') + std(Math.abs(d));
-    return `<h2>Plus und Minus je Woche</h2><div class="karten">${wochen.map(w => posten('KW ' + kw(w.mo).nr, `${std(w.ist)} von ${glatt(soll(w.mo))} Std.${w.frei ? `<br>davon ${w.frei}` : ''}`, w.vorbei ? vz(w.ist - soll(w.mo)) : w.mo > heute() ? 'kommt noch' : 'läuft noch')).join('')}</div>
-      <p class="leise">Feiertage von Montag bis Freitag und abgelehnte Einsätze senken das Soll. Wochen ohne Eintrag zählen nicht mit. Eine Woche gehört zu dem Monat, in dem ihr Donnerstag liegt.</p>`;
+    const vz = d => (d < 0 ? '−' : d ? '+' : '±') + std(Math.abs(d)), max = Math.max(240, ...wochen.filter(w => w.vorbei).map(w => Math.abs(w.ist - soll(w.mo))));
+    const waage = w => { const d = w.vorbei ? w.ist - soll(w.mo) : 0; return `<span class="waage" aria-hidden="true">${d ? `<i class="${d < 0 ? 'minus' : 'plus'}" style="width:${Math.max(4, Math.abs(d) / max * 50).toFixed(1)}%"></i>` : ''}</span>`; };
+    return `${titel('Plus und Minus je Woche', 'Feiertage von Montag bis Freitag und abgelehnte Einsätze senken das Soll. Wochen ohne Eintrag zählen nicht mit. Eine Woche gehört zu dem Monat, in dem ihr Donnerstag liegt.')}<div class="karten">${wochen.map(w => `<div class="zeile"><span class="mitte"><b>KW ${kw(w.mo).nr}</b><span class="leise">${std(w.ist)} von ${glatt(soll(w.mo))} Std.${w.frei ? `<br>davon ${w.frei}` : ''}</span></span>${waage(w)}<span class="std">${w.vorbei ? vz(w.ist - soll(w.mo)) : w.mo > heute() ? 'kommt noch' : 'läuft noch'}</span></div>`).join('')}</div>`;
   }
   /* ---------- Unternehmen: Infos und Suche ---------- */
   const infoZu = name => daten.infos.find(k => k.name === name);
@@ -535,25 +599,26 @@
   function firmenliste() {
     const worte = suche.toLowerCase().split(/\s+/).filter(Boolean), alle = unternehmen();
     const l = alle.filter(f => { const text = [f.name, ...f.orte, f.info.person, f.info.adresse, f.info.treff].join(' ').toLowerCase(); return worte.every(w => text.includes(w)); });
-    return l.length ? `<div class="karten">${l.map(f => `<button class="zeile" data-akt="firma" data-name="${esc(f.name)}"><span class="mitte"><b>${esc(f.name)}</b><span class="leise">${[[...f.orte].slice(0, 2).map(esc).join(', '), f.zettel.length ? `${f.zettel.length} Zettel, ${std(f.min)} Std.` : 'noch kein Zettel'].filter(Boolean).join(' · ')}</span></span>${RECHTS}</button>`).join('')}</div>`
-      : `<div class="leer">${LEER}<b>${alle.length ? 'Nichts gefunden' : 'Noch keine Unternehmen'}</b><p class="leise">${alle.length ? 'Versuch es mit einem anderen Wort.' : 'Sie erscheinen hier, sobald du einen Stundenzettel anlegst.'}</p></div>`;
+    return l.length ? `<div class="karten">${l.map(f => `<button class="zeile" data-akt="firma" data-name="${esc(f.name)}">${kuerzel(f.name)}<span class="mitte"><b>${esc(f.name)}</b><span class="leise">${[[...f.orte].slice(0, 2).map(esc).join(', '), f.zettel.length ? `${f.zettel.length} Zettel, ${std(f.min)} Std.` : 'noch kein Zettel'].filter(Boolean).join('<br>')}</span></span>${RECHTS}</button>`).join('')}</div>`
+      : alle.length ? leer('Nichts gefunden', 'Versuch es mit einem anderen Wort.') : leer('Noch keine Unternehmen', 'Sie erscheinen hier, sobald du einen Stundenzettel anlegst.');
   }
-  const vFirmen = () => `<h1 style="padding-top:8px">Unternehmen</h1><input type="text" id="suche" value="${esc(suche)}" placeholder="Name, Ort oder Ansprechpartner" aria-label="Unternehmen suchen" autocomplete="off" enterkeyhint="search"><div id="firmenliste">${firmenliste()}</div>`;
+  const vFirmen = () => `<h1 class="seite">Unternehmen</h1><div class="suchfeld">${bild(ZEICHEN.lupe, 20)}<input type="text" id="suche" value="${esc(suche)}" placeholder="Name, Ort oder Ansprechpartner" aria-label="Unternehmen suchen" autocomplete="off" enterkeyhint="search"></div><div id="firmenliste">${firmenliste()}</div>`;
   function firmenknoepfe(f) {
     const tel = (f.info.tel || '').replace(/[^\d+]/g, ''), ort = (f.info.adresse || '').trim() || [...f.orte][0] || '';
-    return `${tel.length > 2 ? `<a class="neben" href="tel:${tel}">Anrufen</a>` : ''}${ort ? `<a class="neben" href="https://maps.apple.com/?q=${encodeURIComponent(ort)}" target="_blank" rel="noopener">In Karten öffnen</a>` : ''}`;
+    return `${tel.length > 2 ? `<a href="tel:${tel}">${bild(ZEICHEN.tel, 20)}Anrufen</a>` : ''}${ort ? `<a href="https://maps.apple.com/?q=${encodeURIComponent(ort)}" target="_blank" rel="noopener">${bild(ZEICHEN.karte, 20)}In Karten öffnen</a>` : ''}`;
   }
   const firma = () => unternehmen().find(f => f.name === ansicht.name) || { name: ansicht.name, orte: new Set(), zettel: [], min: 0, tage: new Set(), info: {} };
   function vFirma() {
     const f = firma(), i = f.info, ort = [...f.orte][0] || '';
-    return `<div class="kopf"><button class="link zurueck" data-akt="firmazu">${LINKS}Zurück</button>${f.zettel.length ? '' : '<button class="link rot" data-akt="firmaweg">Entfernen</button>'}</div><h1>${esc(f.name)}</h1><p class="leise">${[...f.orte].map(esc).join(' · ')}</p>
-      <div class="doppelt" id="firmenknoepfe">${firmenknoepfe(f)}</div>
-      <h2>Infos</h2><div class="karten feld"><label>Ansprechpartner<input type="text" data-info="person" value="${esc(i.person)}" autocomplete="off"></label>
+    return `<div class="kopf"><button class="zurueck" data-akt="firmazu">${LINKS}Zurück</button>${f.zettel.length ? '' : '<button class="link rot" data-akt="firmaweg">Entfernen</button>'}</div>
+      <section class="firmentafel ${farbe(f.name)}"><h1>${esc(f.name)}</h1><p>${[...f.orte].map(esc).join('<br>')}</p>
+      ${f.zettel.length ? `<dl><div><dd>${f.zettel.length}</dd><dt>Zettel</dt></div><div><dd>${f.tage.size}</dd><dt>${f.tage.size === 1 ? 'Tag' : 'Tage'}</dt></div><div><dd>${std(f.min)}</dd><dt>Stunden</dt></div></dl>` : ''}
+      <div class="rufknoepfe" id="firmenknoepfe">${firmenknoepfe(f)}</div></section>
+      ${titel('Infos', 'Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät. Erst wenn du auf „In Karten öffnen“ tippst, bekommt Apple die Adresse.')}<div class="karten feld"><label>Ansprechpartner<input type="text" data-info="person" value="${esc(i.person)}" autocomplete="off"></label>
       <label>Telefon<input type="tel" data-info="tel" value="${esc(i.tel)}" autocomplete="off"></label>
       <label>Adresse<input type="text" data-info="adresse" value="${esc(i.adresse)}" placeholder="${esc(ort)}" autocomplete="off"></label>
       <label>Treffpunkt und Notizen<textarea data-info="treff" rows="3" maxlength="1000">${esc(i.treff)}</textarea></label></div>
-      <p class="leise">Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät. Erst wenn du auf „In Karten öffnen“ tippst, bekommt Apple die Adresse.</p>
-      ${f.zettel.length ? `<h2>Alle Zettel</h2><div class="karten">${f.zettel.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="mitte"><b>KW ${kw(z.mo).nr}, ${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</b><span class="leise">${std(summe(z))} Std. · ${z.geteilt ? 'abgeschlossen' : fehlt(z)}</span></span>${RECHTS}</button>`).join('')}<div class="summe"><span>${f.tage.size === 1 ? '1 Tag' : f.tage.size + ' Tage'}</span><span>${std(f.min)} Std.</span></div></div>` : ''}`;
+      ${f.zettel.length ? `<h2>Alle Zettel</h2><div class="karten">${f.zettel.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="kalender"><i>KW</i>${kw(z.mo).nr}</span><span class="mitte"><b>${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</b><span class="leise">${z.geteilt ? 'abgeschlossen' : `<span class="offen">${fehlt(z)}</span>`}</span></span><span class="std">${std(summe(z))}</span>${RECHTS}</button>`).join('')}</div>` : ''}`;
   }
 
   /* ---------- Listen: Monat und Jahr, auch für Excel ---------- */
@@ -588,11 +653,13 @@
   }
   function vJahr() {
     const { jahr } = ansicht, j = jahreszahlen(jahr), tagzahl = n => n === 1 ? '1 Tag' : n + ' Tage';
-    return `<div class="kopf"><button class="link zurueck" data-akt="jahrzu">${LINKS}Monat</button></div><section class="tafel"><div class="woche"><button class="pfeil" data-akt="jahrzurueck" aria-label="Voriges Jahr">${LINKS}</button><div><h1>${jahr}</h1><span class="leise">Jahresliste</span></div><button class="pfeil" data-akt="jahrvor" aria-label="Nächstes Jahr">${RECHTS}</button></div>
-      <p class="gross">${std(j.min)}<small>Std.</small></p><p class="leise stand">${j.tage === 1 ? '1 Arbeitstag' : j.tage + ' Arbeitstage'}</p></section>
-      ${!j.l.length ? `<div class="leer">${LEER}<b>Keine Stunden in diesem Jahr</b></div>` : `<h2>Je Unternehmen</h2><div class="karten">${j.je.map(f => posten(esc(f.name), [[...f.orte].map(esc).join(', '), tagzahl(f.tage.size)].filter(Boolean).join(' · '), std(f.min) + ' Std.')).join('')}</div>
-      <h2>Für die Steuer</h2><div class="karten">${posten('Arbeitstage', '', j.tage)}${posten('Davon über 8 Stunden', 'Von Beginn bis Ende, mit Pausen, ohne Fahrt', j.lang)}</div>
-      <p class="leise">Wer in der Zeitarbeit an wechselnden Orten arbeitet, kann oft Fahrten und Verpflegung absetzen. Dabei zählt die Zeit von zu Hause bis wieder nach Hause, also auch die Fahrt. Was bei dir gilt, weiß ein Lohnsteuerhilfeverein.</p>
+    const monate = MONATE.map(() => new Map()); for (const e of j.l) { const m = monate[new Date(e.t).getUTCMonth()]; m.set(e.name, (m.get(e.name) || 0) + e.r.min); }
+    const hoch = monate.map(m => [...m.values()].reduce((x, y) => x + y, 0)), max = Math.max(1, ...hoch);
+    return `<div class="kopf"><button class="zurueck" data-akt="jahrzu">${LINKS}Monat</button></div><section class="tafel">${tafelkopf(jahr, 'Jahresliste', ['jahrzurueck', 'Voriges Jahr'], ['jahrvor', 'Nächstes Jahr'])}
+      ${gross(j.min)}<p class="konto">${j.tage === 1 ? '1 Arbeitstag' : j.tage + ' Arbeitstage'}</p>
+      <div class="jahresbild">${MONATE.map((n, m) => `<button data-akt="zumonat" data-m="${m}" aria-label="${n}, ${std(hoch[m])} Stunden"><span class="spur">${[...monate[m]].map(([f, x]) => `<i class="${farbe(f)}" style="height:${(x / max * 100).toFixed(1)}%"></i>`).join('')}</span><b>${hoch[m] ? Math.round(hoch[m] / 60) : ''}</b><span>${n[0]}</span></button>`).join('')}</div></section>
+      ${!j.l.length ? leer('Keine Stunden in diesem Jahr') : `<h2>Je Unternehmen</h2>${firmenanteile(j.je.map(f => [f.name, f.min, [[...f.orte].map(esc).join(', '), tagzahl(f.tage.size)].filter(Boolean).join('<br>')]), j.min)}
+      ${titel('Für die Steuer', 'Gezählt von Beginn bis Ende, mit Pausen, ohne Fahrt. Wer in der Zeitarbeit an wechselnden Orten arbeitet, kann oft Fahrten und Verpflegung absetzen. Dabei zählt die Zeit von zu Hause bis wieder nach Hause, also auch die Fahrt. Was bei dir gilt, weiß ein Lohnsteuerhilfeverein.')}<div class="kacheln"><div><b>${j.tage}</b><span>Arbeitstage</span></div><div><b>${j.lang}</b><span>Davon über 8 Stunden</span></div></div>
       <button class="haupt" data-akt="jahrexcel">Als Excel-Liste speichern</button>`}
       ${j.frei.length ? `<h2>Nicht gearbeitet</h2><div class="karten">${j.frei.map(([n, x]) => posten(n, '', tagzahl(x))).join('')}</div>` : ''}`;
   }
@@ -611,8 +678,7 @@
     const tage = [...monatstage(jahr, monat).tage.values()]; if (!tage.some(e => e.da)) return '';
     const l = tage.filter(e => !e.da && e.t < heute() && e.t - montag(e.t) < 5 * TAG && !feiertag(e.t)).map(e => [e.t, 0, '']);
     if (!l.length) return Date.UTC(jahr, monat + 1, 1) <= heute() ? '<p class="hinweis gut"><b>Alle Arbeitstage haben einen Eintrag.</b></p>' : '';
-    return `<h2>Fehlende Tage</h2><div class="karten alt">${bloecke(l).map(b => `<button class="zeile" data-akt="zurwoche" data-t="${b.von}"><span class="mitte"><b>${tagkurz(b.von)}${b.n > 1 ? ' – ' + tagkurz(b.bis) : ''}</b><span class="leise">${b.n > 1 ? b.n + ' Tage' : 'Weder Zettel noch Grund'}</span></span>${RECHTS}</button>`).join('')}</div>
-      <p class="leise">Tipp darauf, um einen Zettel oder einen Grund nachzutragen. Hattest du frei, weil du am Wochenende arbeitest, wähle „Ausgleichstag“.</p>`;
+    return `${titel(`${l.length === 1 ? '1 Tag' : l.length + ' Tage'} ohne Eintrag`, 'Für diese Tage gibt es weder einen Zettel noch einen Grund. Hattest du frei, weil du am Wochenende arbeitest, wähle „Ausgleichstag“.')}<div class="karten alt">${bloecke(l).map(b => `<button class="zeile" data-akt="zurwoche" data-t="${b.von}" data-frei><span class="mitte"><b>${tagkurz(b.von)}${b.n > 1 ? ' – ' + tagkurz(b.bis) : ''}</b></span><span>Nachtragen</span>${RECHTS}</button>`).join('')}</div>`;
   }
   const schluessel = (jahr, monat) => `${jahr}-${zwei(monat + 1)}`;
   // Ab der letzten geprüften Abrechnung weitergerechnet, sonst ab 0. Der laufende Monat zählt noch nicht mit.
@@ -625,8 +691,7 @@
     if (!anker && !monate.length) return '';
     const l = monate.map(n => [n, [...monatstage(Math.floor(n / 12), n % 12).tage.values()].reduce((x, e) => x + e.min + e.frei + e.weg, 0) - wochenstd() * 260]), stand = (anker ? anker[1] : 0) + l.reduce((x, e) => x + e[1], 0);
     const davor = l.splice(0, Math.max(0, l.length - 6)), luecke = monate.length && ende - (anker ? anker[0] : monate[0] - 1) > monate.length;
-    return `<h2>Stundenkonto</h2><div class="karten">${anker ? posten('Stand Ende ' + name(anker[0]), 'laut Abrechnung', vz(anker[1])) : ''}${davor.length ? posten('Bis ' + name(davor[davor.length - 1][0]), '', vz(davor.reduce((x, e) => x + e[1], 0))) : ''}${l.map(([n, m]) => posten(name(n), '', vz(m))).join('')}${l.length ? `<div class="summe"><span>Stand Ende ${name(monate[monate.length - 1])}</span><span>${vz(stand)} Std.</span></div>` : ''}</div>
-      <p class="leise">${anker ? '' : 'Die App fängt bei 0 an. Hakst du eine Abrechnung ab, rechnet sie ab dem Stand darauf weiter. '}${luecke ? 'Mindestens ein Monat dazwischen hat keine Einträge und fehlt hier. ' : ''}Der laufende Monat zählt erst mit, wenn er vorbei ist. Es gilt der Stand auf deiner Abrechnung.</p>`;
+    return `${titel('Stundenkonto', `${anker ? '' : 'Die App fängt bei 0 an. Hakst du eine Abrechnung ab, rechnet sie ab dem Stand darauf weiter. '}Der laufende Monat zählt erst mit, wenn er vorbei ist. Es gilt der Stand auf deiner Abrechnung.`)}${luecke ? '<p class="leise">Mindestens ein Monat dazwischen hat keine Einträge und fehlt hier.</p>' : ''}<div class="karten">${anker ? posten('Stand Ende ' + name(anker[0]), 'laut Abrechnung', vz(anker[1])) : ''}${davor.length ? posten('Bis ' + name(davor[davor.length - 1][0]), '', vz(davor.reduce((x, e) => x + e[1], 0))) : ''}${l.map(([n, m]) => posten(name(n), '', vz(m))).join('')}${l.length ? `<div class="summe"><span>Stand Ende ${name(monate[monate.length - 1])}</span><span>${vz(stand)} Std.</span></div>` : ''}</div>`;
   }
   const gepruefttext = g => `Geprüft am ${datum(g.am)}${g.anders ? `, ${g.anders === 1 ? '1 Tag wich' : g.anders + ' Tage wichen'} ab` : ''}`;
   function pruefjahr(jahr, monat) {
@@ -634,30 +699,45 @@
     return `<h2>Abrechnungen ${jahr}</h2><div class="karten feld"><div class="zwoelf">${MONATE.map((n, m) => { const ok = daten.geprueft[schluessel(jahr, m)]; return `<button data-akt="zumonat" data-m="${m}"${ok ? ' class="ok"' : ''}${m === monat ? ' aria-current="true"' : ''} aria-label="${n}, ${ok ? 'geprüft' : 'nicht geprüft'}"><b>${n.slice(0, 3)}</b><span>${ok ? HAKEN : ''}</span></button>`; }).join('')}</div>
       <p class="leise">${MONATE[monat]}: ${g ? gepruefttext(g) : 'noch nicht geprüft'}</p><button class="neben" data-akt="abrechnung">Abrechnung prüfen</button></div>`;
   }
+  // Der Monat als Kalender: Farbe = Unternehmen, Zahl = Stunden, Zeichen = freier Tag; antippen führt zur Woche
+  function monatskalender(jahr, monat) {
+    const tage = [...monatstage(jahr, monat).tage.values()], je = new Map(), erfasst = tage.some(e => e.da);
+    for (const z of daten.zettel) z.tage.forEach((x, i) => { if (x) { const t = z.mo + i * TAG; je.set(t, [...(je.get(t) || []), z.kunde.trim() || 'Ohne Namen']); } });
+    return `<div class="monatsbild">${TAGE.map(n => `<span aria-hidden="true">${n.slice(0, 2)}</span>`).join('')}${tage.map((e, k) => {
+      const i = (e.t - montag(e.t)) / TAG, namen = [...new Set(je.get(e.t) || [])], f = namen.map(n => farbe(n).slice(1)), g = grundAm(e.t), fest = feiertag(e.t), fehlt = erfasst && !e.da && e.t < heute() && i < 5 && !fest;
+      const stil = [k ? '' : `grid-column:${i + 1}`, f.length ? `background:${f.length > 1 ? `linear-gradient(135deg,var(--c${f[0]}) 50%,var(--c${f[1]}) 50%)` : `var(--c${f[0]})`}` : ''].filter(Boolean).join(';');
+      return `<button data-akt="zurwoche" data-t="${e.t}"${fehlt ? ' data-frei' : ''} class="${[f.length ? 'ja' : g || (fest && i < 5) ? 'frei' : fehlt ? 'fehlt' : i > 4 ? 'we' : '', e.t === heute() && 'heute'].filter(Boolean).join(' ')}"${stil ? ` style="${stil}"` : ''} aria-label="${[tagkurz(e.t), fest, ...namen.map(esc), e.min ? std(e.min) + ' Stunden' : g ? GRUND[g][0] : fehlt ? 'fehlt' : ''].filter(Boolean).join(', ')}"><b>${k + 1}</b><span>${f.length ? (e.min ? glatt(e.min) : '') : g ? bild(ZEICHEN[g], 17) : fest ? bild(ZEICHEN.fest, 16) : fehlt ? '?' : ''}</span></button>`;
+    }).join('')}</div>`;
+  }
+  // Unternehmen mit Kürzel, Anteil in ihrer Farbe und Stunden; liste = [Name, Minuten, Text darunter]
+  const firmenanteile = (liste, alles) => `<div class="karten">${liste.map(([name, m, unten]) => `<button class="zeile ${farbe(name)}" ${name === 'Ohne Namen' ? 'disabled' : `data-akt="firma" data-name="${esc(name)}"`}>${kuerzel(name)}<span class="mitte"><b>${esc(name)}</b><span class="leise">${unten}</span><span class="anteil" aria-hidden="true"><i style="width:${alles ? Math.round(m / alles * 100) : 0}%"></i></span></span><span class="zahl">${std(m)}<small>Std.</small></span></button>`).join('')}</div>`;
+
   function vMonat() {
-    const { jahr, monat } = ansicht, firmen = new Map(), art = { ...LEERART }; let alles = 0, offene = 0;
+    const { jahr, monat } = ansicht, firmen = new Map(), art = { ...LEERART }, tage = new Set(); let alles = 0, offene = 0;
     for (const z of daten.zettel) z.tage.forEach((t, i) => {
       const d = new Date(z.mo + i * TAG);
       if (!t || d.getUTCFullYear() !== jahr || d.getUTCMonth() !== monat) return;
       const m = rechne(t).min, name = z.kunde.trim() || 'Ohne Namen', e = firmen.get(name) || { min: 0, tage: new Set() }, b = besondere(z.mo, i, t);
-      e.min += m; if (m) e.tage.add(+d); firmen.set(name, e); alles += m; if (!z.sigK) offene += m;
+      e.min += m; if (m) { e.tage.add(+d); tage.add(+d); } firmen.set(name, e); alles += m; if (!z.sigK) offene += m;
       for (const k in art) art[k] += b[k];
     });
-    const liste = [...firmen].sort((x, y) => y[1].min - x[1].min), feste = [...feiertage(jahr)].filter(([ms]) => new Date(ms).getUTCMonth() === monat);
+    const liste = [...firmen].sort((x, y) => y[1].min - x[1].min), feste = [...feiertage(jahr)].filter(([ms]) => new Date(ms).getUTCMonth() === monat), tagzahl = n => n === 1 ? '1 Tag' : n + ' Tage';
     const ohne = Object.keys(GRUND).flatMap(k => daten[k]).filter(t => { const d = new Date(t); return d.getUTCFullYear() === jahr && d.getUTCMonth() === monat && !feiertag(t); }).sort((a, b) => a - b).map(t => [t, freiMin(montag(t), (t - montag(t)) / TAG), grundAm(t)]), frei = ohne.reduce((x, e) => x + e[1], 0), weg = ohne.reduce((x, e) => x + unbezahlt(montag(e[0]), (e[0] - montag(e[0])) / TAG), 0), fest = feste.reduce((x, [ms]) => x + tagesrest(montag(ms), (ms - montag(ms)) / TAG), 0);
-    return `<section class="tafel"><div class="woche"><button class="pfeil" data-akt="monatzurueck" aria-label="Voriger Monat">${LINKS}</button><div><h1>${MONATE[monat]}</h1><span class="leise">${jahr}</span></div><button class="pfeil" data-akt="monatvor" aria-label="Nächster Monat">${RECHTS}</button></div>
-      <p class="gross">${std(alles)}<small>Std.</small></p><p class="leise stand">${liste.length === 1 ? '1 Unternehmen' : liste.length + ' Unternehmen'}</p></section>
-      ${fehlliste(jahr, monat)}
-      ${liste.length ? `<h2>Stunden je Unternehmen</h2><div class="karten">${liste.map(([name, e]) => `<div class="zeile"><span class="mitte"><b>${esc(name)}</b><span class="leise">${e.tage.size === 1 ? '1 Tag' : e.tage.size + ' Tage'}</span><span class="anteil" aria-hidden="true"><i style="width:${alles ? Math.round(e.min / alles * 100) : 0}%"></i></span></span><span class="std">${std(e.min)} Std.</span></div>`).join('')}</div>
-      ${offene ? `<p class="leise">Davon ${std(offene)} Std. noch ohne Kundenunterschrift.</p>` : ''}<p class="leise">Pausen sind abgezogen. Nachtschichten zählen zu dem Tag, an dem sie beginnen.</p>`
-        : ohne.length ? '' : `<div class="leer">${LEER}<b>Keine Stunden in diesem Monat</b></div>`}
-      ${ohne.length ? `<h2>Nicht gearbeitet</h2><div class="karten">${bloecke(ohne).map(b => posten(b.n > 1 ? `${tagkurz(b.von)} – ${tagkurz(b.bis)}` : tagkurz(b.von), GRUND[b.g][0] + (b.n > 1 ? `, ${b.n} Tage` : ''), b.g === 'abgelehnt' ? 'unbezahlt' : b.g === 'ausgleich' ? 'frei' : wochenstd() ? std(b.min) + ' Std.' : '–')).join('')}</div>` : ''}
-      ${monatsstand(jahr, monat, alles, ohne, fest, weg)}${kontoliste(jahr, monat)}
-      ${art.sa + art.so + art.ft + art.na ? `<h2>Wochenende${art.na ? ', Feiertage und Nacht' : ' und Feiertage'}</h2><div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft], ['Nacht', art.na]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div><p class="leise">Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag.</p>` : ''}
-      ${wochenliste(jahr, monat)}${lohnliste(alles, art, frei, fest, weg)}
-      ${pruefjahr(jahr, monat)}
-      <h2>Listen</h2><div class="karten feld"><button class="neben" data-akt="monatexcel">${MONATE[monat]} als Excel-Liste speichern</button><button class="neben" data-akt="jahr">Jahresliste ${jahr} ansehen</button></div>
-      ${feste.length ? `<h2>Feiertage in NRW</h2><div class="karten">${feste.map(([ms, n]) => posten(n, '', TAGE[(new Date(ms).getUTCDay() + 6) % 7].slice(0, 2) + ' ' + kurz(ms))).join('')}</div>` : ''}`;
+    const teile = {
+      ueberblick: () => `${fehlliste(jahr, monat)}
+        ${liste.length ? `<h2>Unternehmen</h2>${firmenanteile(liste.map(([name, e]) => [name, e.min, tagzahl(e.tage.size)]), alles)}${offene ? `<p class="leise">Davon ${std(offene)} Std. noch ohne Kundenunterschrift.</p>` : ''}` : ohne.length ? '' : leer('Keine Stunden in diesem Monat')}
+        ${ohne.length ? `<h2>Nicht gearbeitet</h2><div class="karten">${bloecke(ohne).map(b => `<div class="zeile"><span class="bildchen">${bild(ZEICHEN[b.g])}</span><span class="mitte"><b>${GRUND[b.g][0]}</b><span class="leise">${b.n > 1 ? `${tagkurz(b.von)} – ${tagkurz(b.bis)}, ${b.n} Tage` : tagkurz(b.von)}</span></span><span class="std">${b.g === 'abgelehnt' ? 'unbezahlt' : b.g === 'ausgleich' ? 'frei' : wochenstd() ? std(b.min) + ' Std.' : '–'}</span></div>`).join('')}</div>` : ''}
+        ${feste.length ? `<h2>Feiertage in NRW</h2><div class="karten">${feste.map(([ms, n]) => `<div class="zeile"><span class="bildchen">${bild(ZEICHEN.fest)}</span><span class="mitte"><b>${n}</b></span><span class="std">${tagkurz(ms)}</span></div>`).join('')}</div>` : ''}
+        <h2>Listen</h2><div class="karten"><button class="zeile" data-akt="jahr"><span class="bildchen">${bild(ZEICHEN.buch)}</span><span class="mitte"><b>Jahresliste ${jahr}</b><span class="leise">Auch für die Steuer</span></span>${RECHTS}</button><button class="zeile" data-akt="monatexcel"><span class="bildchen">${bild(ZEICHEN.liste)}</span><span class="mitte"><b>Excel-Liste ${MONATE[monat]}</b><span class="leise">Jeder Tag in einer Zeile</span></span>${RECHTS}</button></div>`,
+      konto: () => !wochenstd() ? leer('Dein Zeitkonto', 'Trag deine Stunden pro Woche ein. Dann siehst du hier Plus- und Minusstunden.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')
+        : `${monatsstand(jahr, monat, alles, ohne, fest, weg)}${kontoliste(jahr, monat)}${wochenliste(jahr, monat)}
+        ${art.sa + art.so + art.ft + art.na ? `${titel(`Wochenende${art.na ? ', Feiertage und Nacht' : ' und Feiertage'}`, 'Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag.')}<div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft], ['Nacht', art.na]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div>` : ''}`.trim() || leer('Noch nichts zu rechnen', 'Sobald in diesem Monat etwas eingetragen ist, siehst du hier dein Zeitkonto.'),
+      lohn: () => `${zahl(daten.lohn.stunde) ? lohnliste(alles, art, frei, fest, weg) || '<p class="leise abstand">In diesem Monat sind noch keine Stunden eingetragen.</p>' : leer('Was kommt ungefähr raus?', 'Trag deinen Stundenlohn ein. Dann schätzt die App deinen Bruttolohn.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')}${pruefjahr(jahr, monat)}`
+    };
+    return `<section class="tafel">${tafelkopf(MONATE[monat], jahr, ['monatzurueck', 'Voriger Monat'], ['monatvor', 'Nächster Monat'])}
+      ${gross(alles)}<p class="konto">${tage.size ? `<b>${tage.size}</b> ${tage.size === 1 ? 'Arbeitstag' : 'Arbeitstage'} bei ${liste.length === 1 ? 'einem Unternehmen' : liste.length + ' Unternehmen'}` : 'Noch keine Arbeitstage'}</p>${monatskalender(jahr, monat)}</section>
+      <div class="reiter" role="group" aria-label="Bereich">${[['ueberblick', 'Überblick'], ['konto', 'Zeitkonto'], ['lohn', 'Lohn']].map(([k, n]) => `<button data-akt="reiter" data-k="${k}" aria-pressed="${k === reiter}">${n}</button>`).join('')}</div>
+      ${teile[reiter]()}`;
   }
 
   /* ---------- Abrechnung prüfen ---------- */
@@ -680,7 +760,7 @@
   }
   const deut = (z, st = 2) => z.toLocaleString('de-DE', { minimumFractionDigits: st, maximumFractionDigits: st });
   function vAbrechnung() {
-    const kopf = `<div class="kopf"><button class="link zurueck" data-akt="monatauf">${LINKS}Monat</button></div>`, a = ansicht.a, l = daten.lohn;
+    const kopf = `<div class="kopf"><button class="zurueck" data-akt="monatauf">${LINKS}Monat</button></div>`, a = ansicht.a, l = daten.lohn;
     const geheim = '<p class="leise">Die App liest die Datei nur auf diesem Gerät. Datei und Passwort werden nicht gespeichert. Beim Abhaken merkt sie sich nur das Datum, die Zahl der abweichenden Tage und den Stand deines Stundenkontos.</p>';
     if (!a) return kopf + `<h1>Abrechnung prüfen</h1>${ansicht.bytes ? `<div class="karten feld"><label>Passwort der PDF<input type="password" id="pw" autocomplete="off"></label><p class="fehler">${ansicht.fehler || ''}</p><button class="haupt" data-akt="pwoeffnen">Öffnen</button></div>` : `<p class="hinweis">${ansicht.fehler}</p><button class="haupt" data-akt="abrechnung">Andere Datei wählen</button>`}${geheim}`;
     const { tage, art } = monatstage(a.jahr, a.monat), liste = [...tage.values()], da = liste.some(e => e.da);
@@ -708,22 +788,22 @@
       ${a.stundenlohn ? `<h2>Deine Lohnwerte</h2><div class="karten">${[['Stundenlohn', eigen, a.stundenlohn, euro], ['Grundlohn für Zuschläge', basis, a.grundlohn, euro], ['Zuschlag Sonntag', zahl(l.so), a.prozent.so, x => x + ' %'], ['Zuschlag Feiertag', zahl(l.ft), a.prozent.ft, x => x + ' %'], ['Zuschlag Nacht', zahl(l.na), a.prozent.na, x => x + ' %']].filter(x => x[2]).map(([n, x, y, f]) => posten(n, `App: ${x ? f(x) : 'leer'} · Abrechnung: ${f(y)}`, x === y ? ok : '<span class="minus">anders</span>')).join('')}</div>${neu.length ? '<button class="neben" data-akt="uebernimm">Werte der Abrechnung übernehmen</button>' : ''}` : ''}
       ${da ? '' : `<h2>Stunden je Tag laut Abrechnung</h2><div class="karten">${[...a.tage].filter(x => x[1]).map(([nr, p]) => posten(tagkurz(Date.UTC(a.jahr, a.monat, nr)), '', stund(p))).join('')}<div class="summe"><span>Gesamt</span><span>${deut(a.stunden)} Std.</span></div></div>`}
       ${haken ? `<p class="hinweis gut abstand"><b>${gepruefttext(haken)}</b><button class="link" data-akt="hakenweg">Haken entfernen</button></p>` : `<button class="haupt" data-akt="abhaken">${MONATE[a.monat]} als geprüft abhaken</button>`}
-      <button class="neben" data-akt="abrechnung">Andere Abrechnung wählen</button>${geheim}`;
+      <button class="neben" data-akt="abrechnung">Andere Abrechnung wählen</button>${titel('Deine Datei', geheim.slice(17, -4))}`;
   }
 
   const monatstext = () => wochenstd() ? `${glatt(wochenstd() * 60)} Std. pro Woche sind im Schnitt ${std(wochenstd() * 260)} Std. im Monat.` : '';
   const lohnfehler = () => zahl(daten.lohn.woche) > 60 ? 'Bitte die Stunden pro Woche eintragen, nicht pro Monat.' : zahl(daten.lohn.na) && (daten.lohn.nv || '23:00') === (daten.lohn.nb || '06:00') ? 'Beginn und Ende der Nacht sind gleich.' : ['woche', 'stunde', 'basis', 'so', 'ft', 'na'].some(k => String(daten.lohn[k] ?? '').trim() && zahl(daten.lohn[k]) === null) ? 'Bitte nur Zahlen eintragen, zum Beispiel 7,5.' : '';
 
   function vSichern() {
-    return `<div class="kopf"><button class="link" data-akt="abbruch">Abbrechen</button></div><h1>Sicherung speichern</h1>
-      <div class="karten feld"><p class="leise">In der Sicherung stehen deine Unterschrift, deine Zettel und dein Lohn. Mit einem Passwort kann sie niemand sonst lesen.</p>
-      <label>Neues Passwort (mindestens 8 Zeichen)<input type="password" id="pw" autocomplete="new-password"></label><label>Passwort wiederholen<input type="password" id="pw2" autocomplete="new-password"></label>
+    return `<div class="kopf"><button class="zurueck ohne" data-akt="abbruch">Abbrechen</button></div><h1>Sicherung speichern</h1>
+      <p class="leise">In der Sicherung stehen deine Unterschrift, deine Zettel und dein Lohn. Mit einem Passwort kann sie niemand sonst lesen.</p>
+      <div class="karten feld"><label>Neues Passwort (mindestens 8 Zeichen)<input type="password" id="pw" autocomplete="new-password"></label><label>Passwort wiederholen<input type="password" id="pw2" autocomplete="new-password"></label>
       <p class="fehler" id="pwfehler"></p><button class="haupt" data-akt="sichernmit">Mit Passwort speichern</button></div>
-      <p class="hinweis abstand"><b>Schreib dir das Passwort auf.</b> Die App speichert es nicht. Ohne Passwort lässt sich diese Sicherung nie wieder öffnen.</p>
-      <button class="neben" data-akt="sichernohne">Ohne Passwort speichern</button>`;
+      <p class="hinweis"><b>Schreib dir das Passwort auf.</b> Die App speichert es nicht. Ohne Passwort lässt sich diese Sicherung nie wieder öffnen.</p>
+      <button class="link breit" data-akt="sichernohne">Ohne Passwort speichern</button>`;
   }
   function vEntsperren() {
-    return `<div class="kopf"><button class="link" data-akt="einrichten">Abbrechen</button></div><h1>Sicherung öffnen</h1>
+    return `<div class="kopf"><button class="zurueck ohne" data-akt="einrichten">Abbrechen</button></div><h1>Sicherung öffnen</h1>
       <div class="karten feld"><label>Passwort dieser Sicherung<input type="password" id="pw" autocomplete="off"></label><p class="fehler">${ansicht.fehler}</p><button class="haupt" data-akt="entsperre">Öffnen</button></div>`;
   }
 
@@ -732,33 +812,48 @@
     const l = [
       istIOS && !alsApp && ['Auf den Home-Bildschirm legen', 'Tippe unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne die App danach immer von dort.'],
       ['Einrichten', 'Lade einmal die leere LeViva-Vorlage „Zeitnachweise“, trag deinen Namen ein und unterschreibe mit dem Finger.'],
-      ['Zettel anlegen', 'Tippe in der Woche auf „Neuer Stundenzettel“ und trag deine Zeiten ein. Jedes Unternehmen bekommt einen eigenen Zettel.'],
+      ['Zettel anlegen', 'Tippe in der Woche auf „Neuer Stundenzettel“ und trag deine Zeiten ein. Jedes Unternehmen bekommt einen eigenen Zettel. Zur nächsten Woche kommst du auch durch Wischen.'],
       ['Unterschreiben lassen', 'Gib dem Kunden dein Handy. Er prüft die Stunden und unterschreibt mit dem Finger.'],
       ['PDF verschicken', 'Schick das fertige PDF an deine Firma und heb es selbst auf. Die Unterschrift des Kunden wird danach aus der App gelöscht.'],
       ['Sicherung machen', 'Speichere ab und zu eine Sicherung unter „Einrichten“. Ist das Handy weg, sind sonst auch deine Zettel weg.']].filter(Boolean);
-    return `${ansicht.zurueck ? `<div class="kopf"><button class="link zurueck" data-akt="einrichten">${LINKS}Einrichten</button></div>` : ''}<h1${ansicht.zurueck ? '' : ' style="padding-top:8px"'}>So funktioniert die App</h1>
-      <div class="karten anleitung">${l.map(([n, x], i) => `<div class="zeile"><span class="nummer" aria-hidden="true">${i + 1}</span><span class="mitte"><b>${n}</b><span class="leise">${x}</span></span></div>`).join('')}</div>
+    return `${ansicht.zurueck ? `<div class="kopf"><button class="zurueck" data-akt="einrichten">${LINKS}Einrichten</button></div>` : ''}<section class="tafel willkommen">${ZETTELBILD}<h1>So funktioniert die App</h1><p>Zeiten eintragen, unterschreiben lassen, PDF verschicken.</p></section>
+      <ol class="anleitung">${l.map(([n, x]) => `<li><b>${n}</b><span>${x}</span></li>`).join('')}</ol>
       <p class="leise">Alles bleibt auf diesem Gerät, es gibt kein Konto und keine Anmeldung. Die App passt nur zur Vorlage von LeViva und kennt die Feiertage in Nordrhein-Westfalen.</p>
       ${ansicht.zurueck ? '' : '<button class="haupt" data-akt="los">Los geht’s</button>'}`;
   }
 
+  /* ---------- Einrichten ---------- */
   function vEinrichten() {
-    const v = localStorage.getItem('sz.vorlage');
-    return `<h1 style="padding-top:8px">Einrichten</h1>
-      <h2>${punkt(v)}Vorlage</h2><div class="karten feld"><p>${v ? 'Die LeViva-Vorlage ist geladen.' : 'Wähle einmal das leere PDF „Zeitnachweise“ von LeViva aus.'}</p><p class="leise">Die Vorlage selbst wird nie verändert. Jeder Stundenzettel wird ein neues PDF.</p>
-      <button class="${v ? 'neben' : 'haupt'}" data-akt="vorlage">${v ? 'Andere Datei wählen' : 'PDF auswählen'}</button></div>
-      <h2>${punkt(daten.name.trim())}Dein Name</h2><div class="karten feld"><label>So steht er auf dem Stundenzettel<input type="text" data-feld="name" value="${esc(daten.name)}" autocomplete="name"></label></div>
-      <h2>${punkt(daten.sig)}Deine Unterschrift</h2><div class="karten feld">${daten.sig ? '<div class="klein"><canvas></canvas></div>' : ''}<button class="${daten.sig ? 'neben' : 'haupt'}" data-akt="ich">${daten.sig ? 'Neu unterschreiben' : 'Unterschreiben'}</button></div>
-      <h2>Lohn und Arbeitszeit</h2><div class="karten feld"><p class="leise">Freiwillig, für Plus- und Minusstunden und die Lohnschätzung im Monat. Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät.</p>
-      <div class="paar">${[['woche', 'Stunden pro Woche'], ['stunde', 'Stundenlohn in €'], ['basis', 'Grundlohn in €'], ['so', 'Zuschlag Sonntag in %'], ['ft', 'Zuschlag Feiertag in %'], ['na', 'Zuschlag Nacht in %']].map(([k, n]) => `<label>${n}<input type="text" inputmode="decimal" data-lohn="${k}" value="${esc(daten.lohn[k])}" autocomplete="off"></label>`).join('')}</div>
-      <div class="paar"><label>Nacht von<input type="time" data-lohn="nv" value="${esc(daten.lohn.nv || '23:00')}"></label><label>Nacht bis<input type="time" data-lohn="nb" value="${esc(daten.lohn.nb || '06:00')}"></label></div><p class="leise">Grundlohn: der Lohn ohne Zulage, er steht auf der Abrechnung. Zuschläge gibt es oft nur darauf. Den Nachtzuschlag nur ausfüllen, wenn du einen bekommst.</p>
-      <p class="leise">Was bekommst du jeden Monat bezahlt?</p><div class="wahl" role="group" aria-label="Bezahlung"><button data-akt="lohnart" data-k="" class="g-ohne" aria-pressed="${daten.lohn.art !== 'stunden'}">Feste Stunden</button><button data-akt="lohnart" data-k="stunden" class="g-ohne" aria-pressed="${daten.lohn.art === 'stunden'}">Echte Stunden</button></div>
-      <p class="leise" id="monatstext">${monatstext()}</p><p class="fehler" id="lohnfehler">${lohnfehler()}</p></div>
-      <h2>Sicherung</h2><div class="karten feld"><p class="leise">Speichert Zettel, freie Tage, geprüfte Monate, Unternehmen mit Infos, Vorlage, Name, Lohnangaben und deine Unterschrift in einer Datei. Kundenunterschriften sind nicht dabei. Beim Speichern kannst du ein Passwort festlegen.</p>
-      <p class="leise">${daten.gesichert ? `Letzte Sicherung: <b>${datum(daten.gesichert)}</b>` : 'Du hast noch keine Sicherung.'} Am sichersten liegt sie in iCloud Drive, nicht nur auf dem iPhone.</p>
-      <button class="neben" data-akt="sichern">Sicherung speichern</button><button class="neben" data-akt="einlesen">Sicherung einlesen</button></div>
-      <p class="leise">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teile oder sichere fertige PDFs deshalb gleich.</p>
-      <button class="link breit" data-akt="anleitung">Anleitung ansehen</button><button class="link breit" data-akt="updateSuchen">Nach Update suchen</button><p class="leise" style="text-align:center;margin-top:0">App-Version ${APP_VERSION}</p>`;
+    const v = localStorage.getItem('sz.vorlage'), w = wochenstd(), satz = zahl(daten.lohn.stunde);
+    const punktzeile = (akt, zeichen, name, unten, rechts = RECHTS) => `<button class="zeile" data-akt="${akt}"><span class="bildchen">${bild(ZEICHEN[zeichen])}</span><span class="mitte"><b>${name}</b><span class="leise">${unten}</span></span>${rechts}</button>`;
+    return `<h1 class="seite">Einrichten</h1>
+      <section class="papier ausweis"><label>Dein Name<input type="text" data-feld="name" value="${esc(daten.name)}" autocomplete="name" placeholder="Vorname Nachname"></label>
+      <div class="sigraum">${daten.sig ? '<canvas data-sig="ich" aria-hidden="true"></canvas>' : ''}</div><div class="reihe"><span>Deine Unterschrift</span><button class="${daten.sig ? 'link' : 'plusknopf'}" data-akt="ich">${daten.sig ? 'Neu unterschreiben' : 'Unterschreiben'}</button></div></section>
+      <p class="leise">So steht beides auf deinen Stundenzetteln.</p>
+      ${v ? '' : '<div class="hinweis"><b>Die Vorlage fehlt noch.</b> Wähle einmal das leere PDF „Zeitnachweise“ von LeViva aus.<span class="wahlzeile"><button class="link' + (daten.sig ? ' stark' : '') + '" data-akt="vorlage">PDF auswählen</button></span></div>'}
+      <div class="karten">${v ? punktzeile('vorlage', 'blatt', 'LeViva-Vorlage', 'Ist geladen. Antippen, um sie zu wechseln.', punkt(true)) : ''}
+      ${punktzeile('lohn', 'geld', 'Lohn und Arbeitszeit', [w && glatt(w * 60) + ' Std. pro Woche', satz && euro(satz)].filter(Boolean).join(', ') || 'Für Plusstunden und Lohnschätzung')}
+      ${punktzeile('sicherung', 'schild', 'Sicherung', daten.gesichert ? 'Zuletzt am ' + datum(daten.gesichert) : 'Du hast noch keine Sicherung.')}</div>
+      <div class="karten">${punktzeile('anleitung', 'buch', 'Anleitung', 'So funktioniert die App')}${punktzeile('updateSuchen', 'neu', 'Nach Update suchen', 'App-Version ' + APP_VERSION, '')}</div>
+      <p class="leise">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teile oder sichere fertige PDFs deshalb gleich.</p>`;
+  }
+  const zurueck = () => `<div class="kopf"><button class="zurueck" data-akt="firmazu">${LINKS}Zurück</button></div>`;
+  function vLohn() {
+    const feld = ([k, n, e]) => `<label>${n}<span class="mitwert"><input type="text" inputmode="decimal" data-lohn="${k}" value="${esc(daten.lohn[k])}" autocomplete="off"><i>${e}</i></span></label>`;
+    return `${zurueck()}${titel('Lohn und Arbeitszeit', 'Freiwillig, für Plus- und Minusstunden und die Lohnschätzung im Monat. Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät.', 'h1')}
+      <h2>Arbeitszeit</h2><div class="karten feld">${feld(['woche', 'Stunden pro Woche', 'Std.'])}
+      <p class="leise">Was bekommst du jeden Monat bezahlt?</p><div class="reiter" role="group" aria-label="Bezahlung"><button data-akt="lohnart" data-k="" aria-pressed="${daten.lohn.art !== 'stunden'}">Feste Stunden</button><button data-akt="lohnart" data-k="stunden" aria-pressed="${daten.lohn.art === 'stunden'}">Echte Stunden</button></div>
+      <p class="leise" id="monatstext">${monatstext()}</p></div>
+      <p class="fehler" id="lohnfehler">${lohnfehler()}</p>
+      ${titel('Lohn', 'Grundlohn: der Lohn ohne Zulage, er steht auf der Abrechnung. Zuschläge gibt es oft nur darauf.')}<div class="karten feld"><div class="paar">${[['stunde', 'Stundenlohn', '€'], ['basis', 'Grundlohn', '€']].map(feld).join('')}</div></div>
+      ${titel('Zuschläge', 'Den Nachtzuschlag nur ausfüllen, wenn du einen bekommst.')}<div class="karten feld"><div class="paar">${[['so', 'Sonntag', '%'], ['ft', 'Feiertag', '%']].map(feld).join('')}</div>${feld(['na', 'Nacht', '%'])}
+      <div class="paar"><label>Nacht von<input type="time" data-lohn="nv" value="${esc(daten.lohn.nv || '23:00')}"></label><label>Nacht bis<input type="time" data-lohn="nb" value="${esc(daten.lohn.nb || '06:00')}"></label></div></div>`;
+  }
+  function vSicherung() {
+    return `${zurueck()}${titel('Sicherung', 'Speichert Zettel, freie Tage, geprüfte Monate, Unternehmen mit Infos, Vorlage, Name, Lohnangaben und deine Unterschrift in einer Datei. Kundenunterschriften sind nicht dabei.', 'h1')}<section class="papier stand"><span>Letzte Sicherung</span><b>${daten.gesichert ? datum(daten.gesichert) : 'noch keine'}</b></section>
+      <p class="leise">Am sichersten liegt sie in iCloud Drive, nicht nur auf dem iPhone.</p>
+      <button class="haupt" data-akt="sichern">Sicherung speichern</button><button class="neben" data-akt="einlesen">Sicherung einlesen</button>
+      <p class="leise">Beim Einlesen wird alles ersetzt, was jetzt in der App steht.</p>`;
   }
 
   /* ---------- Unterschrift zeichnen ---------- */
@@ -766,12 +861,12 @@
   function male(c, s, einpassen) {
     const r = { width: c.offsetWidth, height: c.offsetHeight }, d = devicePixelRatio || 1; // Maße ohne Drehung
     c.width = r.width * d; c.height = r.height * d;
-    const g = c.getContext('2d'); g.scale(d, d); g.lineWidth = einpassen ? 1.8 : 2.6; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#0d216b';
+    const g = c.getContext('2d'); g.scale(d, d); g.lineWidth = einpassen ? 2 : 2.8; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#0d216b';
     let f = 1, dx = 0, dy = 0;
     if (einpassen) {
       const xs = s.flat().map(p => p[0]), ys = s.flat().map(p => p[1]);
       const x0 = Math.min(...xs), y0 = Math.min(...ys), b = Math.max(...xs) - x0 || 1, h = Math.max(...ys) - y0 || 1;
-      f = Math.min((r.width - 24) / b, (r.height - 16) / h, 1); dx = (r.width - b * f) / 2 - x0 * f; dy = (r.height - h * f) / 2 - y0 * f;
+      f = Math.min((r.width - 12) / b, (r.height - 10) / h, 1); dx = (r.width - b * f) / 2 - x0 * f; dy = (r.height - h * f) / 2 - y0 * f;
     }
     for (const l of s) {
       g.beginPath(); g.moveTo(l[0][0] * f + dx, l[0][1] * f + dy);
@@ -808,11 +903,12 @@
     const ende = e => { if (e.pointerId === aktiv) aktiv = null; };
     c.addEventListener('pointerup', ende); c.addEventListener('pointercancel', ende);
   }
+  // Gespeicherte Unterschriften in ihre Felder zeichnen: eigene (ich), auf dem Zettel eigene (m) und Kunde (k)
+  function maleAlle() {
+    $$('canvas[data-sig]').forEach(c => { const z = zettel(), s = { ich: daten.sig, m: z && z.sigM && z.sigM.s, k: z && z.sigK && z.sigK.s }[c.dataset.sig]; if (s) male(c, s, true); });
+  }
   // Beim Drehen des iPhones die Zeichnung behalten
-  addEventListener('resize', () => {
-    const c = $('.pad canvas'); if (c) male(c, striche);
-    const k = $('.klein canvas'); if (k && daten.sig) male(k, daten.sig, true);
-  });
+  addEventListener('resize', () => { const c = $('.pad canvas'); if (c) male(c, striche); maleAlle(); });
   const genug = s => s.reduce((n, l) => n + l.length, 0) >= 8;
 
   /* ---------- Bedienung ---------- */
@@ -832,6 +928,7 @@
     monat() { const d = new Date(woche + 3 * TAG); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; zeige(); },
     monatvor(_, um = 1) { const d = new Date(Date.UTC(ansicht.jahr, ansicht.monat + um, 1)); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; zeige(); },
     monatzurueck() { tu.monatvor(null, -1); },
+    reiter(b) { reiter = b.dataset.k; zeige(false); }, lohn() { ansicht = { art: 'lohn', zurueck: ansicht }; zeige(); }, sicherung() { ansicht = { art: 'sicherung', zurueck: ansicht }; zeige(); },
     grund(b) { grund = b.dataset.k; zeige(false); $(`[data-akt=grund][data-k=${grund}]`).focus({ preventScroll: true }); },
     frei(b) {
       const t = woche + b.dataset.i * TAG, weg = grundAm(t) === grund;
@@ -844,9 +941,9 @@
       daten.zettel.push(z); speichern(); offen = -1; ansicht = { art: 'zettel', id: z.id }; zeige();
     },
     oeffne(b) { offen = -1; ansicht = { art: 'zettel', id: b.dataset.id }; woche = zettel().mo; zeige(); },
-    loeschen() {
+    async loeschen() {
       const z = zettel(), leer = !z.kunde && !z.tage.some(Boolean);
-      if (!leer && !confirm(`Stundenzettel${z.kunde ? ' für ' + z.kunde : ''} löschen? Das lässt sich nicht rückgängig machen.`)) return;
+      if (!leer && !await frage('Stundenzettel löschen?', `${z.kunde.trim() ? `Der Zettel für ${z.kunde.trim()}` : 'Er'} ist danach weg. Das lässt sich nicht rückgängig machen.`, 'Löschen', 'Abbrechen', 'gefahr')) return;
       daten.zettel = daten.zettel.filter(a => a !== z); speichern(); tu.woche();
     },
     nimm(b) { const k = ansicht.bekannt[b.dataset.i], z = zettel(); z.kunde = k.name; z.ort = k.ort; speichern(); zeige(false); },
@@ -865,30 +962,30 @@
       z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false);
     },
     ichraus() { zettel().sigM = null; speichern(); zeige(false); },
-    kunde() {
+    async kunde() {
       const z = zettel(), p = problem(z); if (p) { melde(p); return; }
       const knapp = z.tage.flatMap((x, i) => !x ? [] : [pausenhinweis(x) && 'Zu wenig Pause eingetragen.', ...zeithinweise(z.mo + i * TAG, z)].filter(Boolean).map(h => `${TAGE[i]}: ${h}`));
-      if (knapp.length && !confirm('Bitte noch einmal ansehen:\n\n' + knapp.join('\n\n') + '\n\nMöchtest du trotzdem weitermachen? Mit „Abbrechen“ kannst du die Zeiten noch einmal prüfen.')) return;
-      ansicht = { art: 'kunde', id: ansicht.id }; zeige();
+      if (knapp.length && !await frage('Bitte noch einmal ansehen', knapp.join('\n\n'), 'Trotzdem weiter', 'Zeiten prüfen', 'sanft')) return;
+      ansicht = { art: 'kunde', id: z.id }; zeige();
     },
     ich() { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); },
     abbruch() { ansicht = ansicht.art === 'stift' ? { art: 'kunde', id: ansicht.id } : ansicht.art === 'kunde' ? { art: 'zettel', id: ansicht.id } : ansicht.zurueck; zeige(); },
     stift() { ansicht = { art: 'stift', id: ansicht.id }; zeige(); },
     wisch() { striche = []; male($('.pad canvas'), striche); },
     fertig() {
-      if (!genug(striche)) { $('.wer').textContent = 'Bitte erst im weißen Feld unterschreiben.'; return; }
+      if (!genug(striche)) { $('.sagt').textContent = 'Bitte erst im weißen Feld unterschreiben.'; return; }
       if (ansicht.art === 'ich') { daten.sig = striche; if (speichern()) tu.abbruch(); return; }
       const z = zettel(); z.sigK = { datum: datum(heute()), s: striche }; merkeKunde(z);
       if (!speichern()) { z.sigK = null; return; }
       ansicht = { art: 'zettel', id: z.id }; zeige(); melde('Unterschrift gespeichert.');
     },
-    aendern() {
-      if (!confirm('Beim Ändern werden beide Unterschriften entfernt. Der Kunde muss danach neu unterschreiben. Trotzdem ändern?')) return;
-      const z = zettel(); z.sigK = z.sigM = null; z.geteilt = false; delete z.fertigAm; speichern(); zeige();
+    async aendern() {
+      const z = zettel(); if (!await frage('Zettel ändern?', 'Beide Unterschriften werden entfernt. Der Kunde muss danach neu unterschreiben.', 'Ändern', 'Abbrechen', 'gefahr')) return;
+      z.sigK = z.sigM = null; z.geteilt = false; delete z.fertigAm; speichern(); zeige();
     },
     teile() { const z = zettel(), p = problem(z); if (p) { melde(p); return; } teilen([z]); },
     alle() { teilen(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
-    zurwoche(b) { woche = montag(+b.dataset.t); tu.woche(); },
+    zurwoche(b) { woche = montag(+b.dataset.t); if ('frei' in b.dataset) auf.frei = true; tu.woche(); },
     zumonat(b) { ansicht = { art: 'monat', jahr: ansicht.jahr, monat: +b.dataset.m }; zeige(); },
     abhaken() { const a = ansicht.a; daten.geprueft[schluessel(a.jahr, a.monat)] = { am: heute(), konto: a.konto, anders: ansicht.anders }; speichern(); zeige(false); melde(MONATE[a.monat] + ' ist abgehakt.'); },
     hakenweg() { const a = ansicht.a; delete daten.geprueft[schluessel(a.jahr, a.monat)]; speichern(); zeige(false); },
@@ -917,8 +1014,8 @@
       ansicht = { art: 'firma', name, zurueck: ansicht }; zeige();
     },
     firmazu() { ansicht = ansicht.zurueck; zeige(); },
-    firmaweg() {
-      if (!confirm(`„${ansicht.name}“ mit allen Infos aus der Liste entfernen?`)) return;
+    async firmaweg() {
+      if (!await frage(`„${ansicht.name}“ entfernen?`, 'Alle Infos zu diesem Unternehmen werden gelöscht.', 'Entfernen', 'Abbrechen', 'gefahr')) return;
       daten.infos = daten.infos.filter(k => k.name !== ansicht.name); daten.kunden = daten.kunden.filter(k => k.name !== ansicht.name); speichern(); tu.firmen();
     },
     jahr() { ansicht = { art: 'jahr', jahr: ansicht.jahr, monat: ansicht.monat }; zeige(); },
@@ -933,12 +1030,49 @@
   };
 
   app.addEventListener('click', e => { const b = e.target.closest('[data-akt]'); if (b) tu[b.dataset.akt](b); });
+
+  /* ---------- Wischen: Woche, Monat und Jahr wechseln, vom linken Rand zurück ---------- */
+  const BLAETTERN = { woche: ['zurueck', 'vor'], monat: ['monatzurueck', 'monatvor'], jahr: ['jahrzurueck', 'jahrvor'] }, ruhig = matchMedia('(prefers-reduced-motion: reduce)');
+  let zug = null, gewischt = 0;
+  const schiebe = (px, dauer) => { app.style.transition = dauer ? `transform ${dauer}ms ease-out, opacity ${dauer}ms ease-out` : 'none'; app.style.transform = px ? `translateX(${px}px)` : ''; app.style.opacity = px ? Math.max(.2, 1 - Math.abs(px) / 420) : ''; };
+  // Ziel einer Wischbewegung: [Aktion, Richtung] oder nichts
+  function wischziel(nachRechts) {
+    const zurueckknopf = $('#app .kopf .zurueck');
+    if (nachRechts && zug.rand && zurueckknopf) return () => zurueckknopf.click();
+    const b = BLAETTERN[ansicht.art]; return b && (() => tu[b[nachRechts ? 0 : 1]]());
+  }
+  app.addEventListener('pointerdown', e => {
+    zug = e.pointerType === 'mouse' || !e.isPrimary || e.target.closest('.quer,input,textarea') ? null : { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, rand: e.clientX < 36, quer: false };
+  });
+  app.addEventListener('pointermove', e => {
+    if (!zug || e.pointerId !== zug.id) return;
+    const dx = e.clientX - zug.x, dy = e.clientY - zug.y;
+    if (!zug.quer) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { zug = null; return; } if (Math.abs(dx) < 12 || !wischziel(dx > 0)) return; zug.quer = true; app.setPointerCapture(e.pointerId); }
+    schiebe(wischziel(dx > 0) ? dx * .7 : dx * .15);
+  });
+  app.addEventListener('pointerup', e => {
+    const z = zug; if (!z || e.pointerId !== z.id) return;
+    const dx = e.clientX - z.x, schnell = Math.abs(dx) / Math.max(1, e.timeStamp - z.t) > .45, los = z.quer && (Math.abs(dx) > 90 || (Math.abs(dx) > 36 && schnell)) && wischziel(dx > 0); zug = null;
+    if (!z.quer) return;
+    gewischt = Date.now(); if (!los) { schiebe(0, 200); return; }
+    const weite = Math.sign(dx) * 130, art = ansicht.art;
+    if (ruhig.matches) { schiebe(0); los(); return; }
+    schiebe(weite, 110);
+    setTimeout(() => {
+      los(); if (ansicht.art !== art) { schiebe(0); return; } // zurück: übliche Einblendung
+      app.classList.remove('neu'); schiebe(-weite); void app.offsetWidth; schiebe(0, 220); // geblättert: von der anderen Seite hereinschieben
+    }, 110);
+  });
+  app.addEventListener('pointercancel', () => { if (zug && zug.quer) schiebe(0, 200); zug = null; });
+  app.addEventListener('transitionend', e => { if (e.target === app && !zug) app.style.transition = ''; });
+  app.addEventListener('click', e => { if (e.isTrusted && Date.now() - gewischt < 350) { e.stopPropagation(); e.preventDefault(); } }, true); // nach dem Wischen nicht auch noch antippen
   $('#tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-akt]'); if (!b) return;
     // nochmal auf „Woche“ tippen springt zur aktuellen Woche
     tu[b.dataset.akt === 'woche' && ansicht.art === 'woche' ? 'jetzt' : b.dataset.akt](b);
   });
 
+  app.addEventListener('toggle', e => { auf[e.target.dataset.auf] = e.target.open; }, true);
   app.addEventListener('input', e => {
     const f = e.target, d = f.dataset;
     if (d.lohn) { daten.lohn[d.lohn] = f.value; speichern(); $('#lohnfehler').textContent = lohnfehler(); $('#monatstext').textContent = monatstext(); return; }
@@ -948,7 +1082,7 @@
       k[d.info] = f.value; if (!k.person && !k.tel && !k.adresse && !k.treff) daten.infos = daten.infos.filter(x => x !== k);
       speichern(); $('#firmenknoepfe').innerHTML = firmenknoepfe(firma()); return;
     }
-    if (d.feld === 'name') { daten.name = f.value; speichern(); $$('#app h2')[1].firstElementChild.outerHTML = punkt(f.value.trim()); return; }
+    if (d.feld === 'name') { daten.name = f.value; speichern(); return; }
     const z = ansicht.art === 'zettel' && zettel(); if (!z || z.sigK) return;
     if (d.tag === undefined) z[d.feld] = f.value;
     else {
@@ -976,7 +1110,8 @@
 
   if (!daten.begruesst && !daten.name && !daten.zettel.length && !localStorage.getItem('sz.vorlage')) ansicht = { art: 'anleitung' }; // erster Start
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-  zeige();
+  history.scrollRestoration = 'manual'; zeige();
+  if (document.documentElement.classList.contains('start')) setTimeout(() => { $('#start').classList.add('da'); document.documentElement.classList.remove('start'); setTimeout(() => $('#start').remove(), 500); }, 620); // Startbild ausblenden, dabei baut sich die Seite auf
   if ('serviceWorker' in navigator) {
     const sw = navigator.serviceWorker; let erstinstallation = !sw.controller;
     sw.register('sw.js', { updateViaCache: 'none' }).then(r => { anmeldung = r; }).catch(() => {});
