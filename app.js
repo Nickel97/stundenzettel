@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 29; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 30; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -1341,6 +1341,9 @@
 
   if (!daten.begruesst && !daten.name && !daten.zettel.length && !localStorage.getItem('sz.vorlage')) ansicht = { art: 'anleitung' }; // erster Start
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  // feste Größe: kein Zoomen mit zwei Fingern (Safari hält sich nicht immer an den viewport-Eintrag)
+  for (const g of ['gesturestart', 'gesturechange']) document.addEventListener(g, e => e.preventDefault());
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
   history.scrollRestoration = 'manual'; zeige();
   if (document.documentElement.classList.contains('start')) setTimeout(() => { $('#start').classList.add('da'); document.documentElement.classList.remove('start'); setTimeout(() => $('#start').remove(), 500); }, 620); // Startbild ausblenden, dabei baut sich die Seite auf
   if ('serviceWorker' in navigator) {
