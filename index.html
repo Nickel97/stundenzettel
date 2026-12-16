@@ -292,6 +292,14 @@ input::-webkit-date-and-time-value{text-align:center}
 .kalender i{font:600 12px/1 -apple-system,system-ui,"Segoe UI",sans-serif;margin-bottom:3px}
 .ja .kalender{background:var(--f);color:#141f5c}
 .tagkopf small{display:block;font-size:calc(14*var(--p));color:var(--leise)}
+.tagkopf small.grundmarke{display:inline-flex;align-items:center;gap:5px;margin-top:3px;padding:1px 8px 1px 6px;border-radius:9px;background:var(--hell);color:var(--blau);font-weight:600}
+.seitentitel{margin:0}
+.dreier{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;padding:14px 6px;margin-bottom:14px;text-align:center}
+.dreier span+span{border-left:1px solid var(--linie)}
+.dreier i{display:block;font-style:normal;font-size:calc(14*var(--p));color:var(--leise)}
+.dreier b{display:block;font:700 calc(22*var(--p))/1.25 var(--din);font-variant-numeric:tabular-nums;color:var(--text)}
+.dreier .plus b{color:var(--gruen)}.dreier .minus b{color:var(--rot)}
+.rechnung .summe+.zeile::before{display:none}
 .tagkopf small.fest,.rot:not(.ja) .kalender{color:var(--rot)}
 .plus:not(i){width:38px;height:38px;border-radius:50%;background:var(--hell);color:var(--blau);display:grid;place-items:center}
 .taginhalt{padding:6px 16px 10px}

@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 32; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 33; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -119,7 +119,8 @@
     if (ruhe >= 0 && ruhe < 600) l.push(`Nach der Schicht am ${tagkurz(davor.t)} sind es nur ${std(ruhe)} Std. Ruhe. In der Pflege müssen es mindestens 10 Stunden sein.`);
     return l;
   }
-  const tageshinweis = (z, i) => [pausenhinweis(z.tage[i]), ...zeithinweise(z.mo + i * TAG, z)].filter(Boolean).join('\n');
+  const grundhinweis = t => { const g = grundAm(t); return g ? `An diesem Tag ist „${GRUND[g][0]}“ eingetragen. Stimmt das noch? Ändern kannst du es in der Woche unter „Nicht gearbeitet?“.` : ''; };
+  const tageshinweis = (z, i) => [pausenhinweis(z.tage[i]), ...zeithinweise(z.mo + i * TAG, z), grundhinweis(z.mo + i * TAG)].filter(Boolean).join('\n');
   const summe = z => z.tage.reduce((s, t) => s + (t ? rechne(t).min : 0), 0);
   // Minuten am Samstag, Sonntag und Feiertag. Nach Mitternacht zählt der neue Tag, Feiertag geht vor Sonntag.
   // „na“ = Nachtstunden (nur wenn ein Nachtzuschlag eingetragen ist). zso/zft/zna = Minuten mit Zuschlag: Es gilt immer nur der höchste.
@@ -147,10 +148,10 @@
   // Feiertag von Montag bis Freitag: gilt von selbst als frei. Feiertage am Wochenende zählen wie normale Wochenendtage.
   const festfrei = t => t - montag(t) < 5 * TAG ? feiertag(t) : '';
   const ALLE7 = [0, 1, 2, 3, 4, 5, 6];
-  // Sollminuten einer Woche: je Feiertag von Montag bis Freitag ein Fünftel weniger
+  // Sollminuten einer Woche: je Feiertag von Montag bis Freitag ein Fünftel weniger. Abgelehnte Einsätze ändern das Soll nicht.
   function soll(mo) {
     const w = wochenstd(); if (!w) return null;
-    return Math.round(w * 60 * (5 - [0, 1, 2, 3, 4].filter(i => feiertag(mo + i * TAG)).length) / 5) - ALLE7.reduce((x, i) => x + unbezahlt(mo, i), 0);
+    return Math.round(w * 60 * (5 - [0, 1, 2, 3, 4].filter(i => feiertag(mo + i * TAG)).length) / 5);
   }
   // Was an einem Tag bis zu einem Fünftel der Wochenstunden (oder bis „soll“ Minuten) fehlt, in Minuten
   function tagesrest(mo, i, soll) {
@@ -164,8 +165,15 @@
   // (kostet keinen Urlaubstag, Tarif DGB/GVP § 9.4; Feiertagslohn geht auch bei Krankheit vor): Für Stunden und Lohn zählt dort kein Grund.
   const grundAm = t => Object.keys(GRUND).find(k => daten[k].includes(t)) || '';
   const grundZaehlt = t => festfrei(t) ? '' : grundAm(t);
-  // Selbst abgelehnte Einsätze sind unbezahlt: Sie zählen 0 Stunden und senken das Soll in Woche und Monat
-  const unbezahlt = (mo, i) => grundZaehlt(mo + i * TAG) === 'abgelehnt' ? tagesrest(mo, i) : 0;
+  // Selbst abgelehnte Einsätze sind unbezahlt: Das Soll bleibt, der Tag füllt im Zeitkonto auf, was in der Woche noch fehlt
+  // (höchstens ein Fünftel der Wochenstunden), und genau das wird vom Lohn abgezogen. Ist die Woche schon voll, zählt er 0 und kostet nichts.
+  function wegTage(mo) {
+    const s = soll(mo), roh = ALLE7.map(i => grundZaehlt(mo + i * TAG) === 'abgelehnt' ? tagesrest(mo, i) : 0);
+    if (!s || !roh.some(Boolean)) return roh.map(() => 0);
+    let rest = Math.max(0, s - ALLE7.reduce((x, i) => x + zettelMin(mo + i * TAG) + nachMin(mo + i * TAG) + freiMin(mo, i), 0));
+    return roh.map(m => { const v = Math.min(m, rest); rest -= v; return v; });
+  }
+  const unbezahlt = (mo, i) => wegTage(mo)[i], wegWoche = mo => wegTage(mo).reduce((a, b) => a + b, 0);
   // Aus einer Lohnabrechnung übernommene Stunden (daten.nachtrag: Tag → Stunden, ohne Uhrzeit und Kunde). Gilt nur, solange der Tag keine Zettelstunden hat.
   const NACH = 'Aus Abrechnung';
   const zettelMin = t => { const mo = montag(t), i = (t - mo) / TAG; return daten.zettel.reduce((x, z) => x + (z.mo === mo && z.tage[i] ? rechne(z.tage[i]).min : 0), 0); };
@@ -194,7 +202,7 @@
       .map(([k, m]) => `${std(m)} Std. ${GRUND[k][1]}`);
     return l.length > 1 ? l.slice(0, -1).join(', ') + ' und ' + l[l.length - 1] : l[0] || '';
   }
-  const wochenpaare = mo => ALLE7.map(i => [grundAm(mo + i * TAG), freiMin(mo, i)]);
+  const wochenpaare = mo => { const weg = wegTage(mo); return ALLE7.map(i => [grundAm(mo + i * TAG), freiMin(mo, i) + weg[i]]); };
   function problem(z) {
     if (!daten.name.trim()) return 'Bitte zuerst unter „Einrichten“ deinen Namen eintragen.';
     if (!z.kunde.trim()) return 'Bitte den Namen des Kunden eintragen.';
@@ -274,7 +282,7 @@
 
   function merkeKunde(z) {
     const name = z.kunde.trim(); if (!name) return;
-    daten.kunden = [{ name, ort: z.ort.trim() }, ...daten.kunden.filter(k => k.name !== name || k.ort !== z.ort.trim())].slice(0, 40);
+    daten.kunden = [{ name, ort: z.ort.trim() }, ...daten.kunden.filter(k => k.name !== name || k.ort !== z.ort.trim())].slice(0, 100);
   }
 
   /* ---------- Sicherung ---------- */
@@ -364,7 +372,7 @@
     farben = null;
     const vorher = oben === false ? [...app.querySelectorAll('#gesamt, [id^="std"]')].map(e => [e.id, e.textContent]) : [];
     if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
-    app.innerHTML = { woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
+    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
     const tabs = ['woche', 'monat', 'firmen', 'einrichten'].includes(ansicht.art);
     const zi = ['woche', 'monat', 'firmen', 'einrichten'].indexOf(ansicht.art), zg = $('#tabs .zeiger');
     if (zi >= 0) { if ($('#tabs').hidden) zg.style.transition = 'none'; zg.style.transform = `translateX(${zi * 100}%)`; void zg.offsetWidth; zg.style.transition = ''; } // gleitet zum neuen Reiter
@@ -537,7 +545,7 @@
   function wochenbild(liste) {
     const tage = TAGE.map((n, i) => {
       const t = woche + i * TAG, s = liste.filter(z => z.tage[i]).map(z => [z, rechne(z.tage[i])]);
-      return { n, i, t, s, min: s.reduce((x, e) => x + e[1].min, 0) + nachMin(t), nach: nachMin(t), fest: feiertag(t), grund: grundAm(t), frei: freiMin(woche, i) };
+      return { n, i, t, s, min: s.reduce((x, e) => x + e[1].min, 0) + nachMin(t), nach: nachMin(t), fest: feiertag(t), grund: grundAm(t), frei: freiMin(woche, i) + unbezahlt(woche, i) };
     });
     const r = tage.flatMap(d => d.s.map(e => e[1])).filter(e => e.von !== undefined), a = Math.min(360, ...r.map(e => Math.floor(e.von / 60) * 60)), b = Math.max(1080, ...r.map(e => Math.ceil(e.bis / 60) * 60));
     const lage = m => (m - a) / (b - a) * 100, schritt = b - a > 960 ? 360 : b - a > 720 ? 240 : 180, linien = [];
@@ -557,7 +565,7 @@
   }
 
   function plusminus(liste) {
-    const s = soll(woche), ohne = freiWoche(woche); if (s === null || (!liste.length && !ALLE7.some(i => grundAm(woche + i * TAG)) && !nachWoche(woche) && woche + 7 * TAG <= heute())) return '';
+    const s = soll(woche), ohne = freiWoche(woche) + wegWoche(woche); if (s === null || (!liste.length && !ALLE7.some(i => grundAm(woche + i * TAG)) && !nachWoche(woche) && woche + 7 * TAG <= heute())) return '';
     const d = liste.reduce((x, z) => x + summe(z), 0) + nachWoche(woche) + ohne - s, ziel = glatt(s) + ' Std.';
     return `<p class="konto">${d === 0 ? `Genau deine ${ziel}` : d > 0 ? `<b>+${std(d)}</b> über deinen ${ziel}` : woche + 7 * TAG <= heute() ? `<b>−${std(-d)}</b> unter deinen ${ziel}` : `Noch <b>${std(-d)}</b> bis zu deinen ${ziel}`}</p>`;
   }
@@ -626,7 +634,7 @@
     const alt = daten.zettel.filter(z => !erledigt(z) && z.mo < montag(heute()) && z.mo !== woche && (z.kunde.trim() || z.tage.some(Boolean))).sort((x, y) => x.mo - y.mo);
     const eingerichtet = vorlage() && daten.name && daten.sig, min = liste.reduce((s, z) => s + summe(z), 0) + nachWoche(woche);
     return `<section class="tafel">${tafelkopf('KW ' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], woche === montag(heute()) ? '' : '<button class="zurheute" data-akt="jetzt">Heute</button>')}
-      ${gross(min + freiWoche(woche))}${plusminus(liste)}
+      ${gross(min + freiWoche(woche) + wegWoche(woche))}${plusminus(liste)}
       ${wochenbild(liste)}
       ${aufstellung(min)}
       ${feste.length ? `<p class="festtag">${feste.map(t => `${bild(ZEICHEN.fest, 18)}${kurz(t)} ${feiertag(t)}`).join('<br>')}</p>` : ''}</section>
@@ -679,8 +687,8 @@
   }
 
   function vTag(z, t, i) {
-    const auf = t && offen === i, r = t && rechne(t), tag = z.mo + i * TAG, fest = feiertag(tag), zeit = t && !auf && r.von !== undefined ? `${esc(t.von)} – ${esc(t.bis)}` : '';
-    return `<div class="tag${t ? ' ja' : ''}${auf ? ' auf' : ''}${i === 6 || fest ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender"><i>${TAGE[i].slice(0, 2)}</i>${kurz(tag).slice(0, 2)}</span><span class="mitte"><b>${TAGE[i]}</b>${fest || zeit || i > 4 ? `<small${fest ? ' class="fest"' : ''}>${[fest, zeit].filter(Boolean).join(', ') || 'Wochenende'}</small>` : ''}</span>
+    const auf = t && offen === i, r = t && rechne(t), tag = z.mo + i * TAG, fest = feiertag(tag), zeit = t && !auf && r.von !== undefined ? `${esc(t.von)} – ${esc(t.bis)}` : '', g = grundAm(tag);
+    return `<div class="tag${t ? ' ja' : ''}${auf ? ' auf' : ''}${i === 6 || fest ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender"><i>${TAGE[i].slice(0, 2)}</i>${kurz(tag).slice(0, 2)}</span><span class="mitte"><b>${TAGE[i]}</b>${fest || zeit || i > 4 ? `<small${fest ? ' class="fest"' : ''}>${[fest, zeit].filter(Boolean).join(', ') || 'Wochenende'}</small>` : ''}${g ? `<small class="grundmarke">${bild(ZEICHEN[g], 15)}${GRUND[g][0]} eingetragen</small>` : ''}</span>
       ${t ? `<span class="std" id="std${i}">${r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.'}</span>` : `<span class="plus">${PLUS}<span class="nurvor">Eintragen</span></span>`}</button>
       ${auf ? `<div class="taginhalt"><div class="paar"><label>Beginn<input type="time" data-tag="${i}" data-feld="von" value="${esc(t.von)}"></label><label>Ende<input type="time" data-tag="${i}" data-feld="bis" value="${esc(t.bis)}"></label></div>
       ${t.p.map((p, j) => `<div class="paar mitweg"><label>${t.p.length > 1 ? j + 1 + '. ' : ''}Pause von<input type="time" data-tag="${i}" data-p="${j}" data-k="0" value="${esc(p[0])}"></label><label>bis<input type="time" data-tag="${i}" data-p="${j}" data-k="1" value="${esc(p[1])}"></label><button class="weg" data-akt="pauseweg" data-i="${i}" data-j="${j}" aria-label="${t.p.length > 1 ? j + 1 + '. ' : ''}Pause entfernen">${WEG}</button></div>`).join('')}
@@ -763,19 +771,30 @@
     return l;
   }
   // Durchschnitt: Wochenstunden × 52 Wochen ÷ 12 Monate
+  // Soll, Ist und Plus/Minus eines Monats (Minuten)
+  function monatsrechnung(min, tage, fest, weg) {
+    const w = wochenstd(), ohne = tage.reduce((x, e) => x + e[1], 0); if (!w || !(min + ohne + weg)) return null;
+    const ziel = w * 260, ist = min + ohne + fest + weg; return { ziel, ist, d: ist - ziel, ohne };
+  }
+  const vzStd = d => (Math.abs(d) < .3 ? '±' : d < 0 ? '−' : '+') + std(Math.abs(d) < .3 ? 0 : Math.abs(d));
+  function monatskarte(jahr, monat, min, tage, fest, weg) {
+    const r = monatsrechnung(min, tage, fest, weg); if (!r) return '';
+    const vorbei = Date.UTC(jahr, monat + 1, 1) <= heute(), art = Math.abs(r.d) < .3 ? '' : r.d > 0 ? 'plus' : vorbei ? 'minus' : '';
+    return `<button class="karten dreier" data-akt="reiter" data-k="konto" aria-label="Zum Zeitkonto"><span><i>Soll</i><b>${std(r.ziel)}</b></span><span><i>Ist</i><b>${std(r.ist)}</b></span><span class="${art}"><i>${vorbei || r.d >= 0 ? 'Plus/Minus' : 'Fehlt noch'}</i><b>${vorbei || r.d >= 0 ? vzStd(r.d) : std(-r.d)}</b></span></button>`;
+  }
   function monatsstand(jahr, monat, min, tage, fest, weg) {
-    const w = wochenstd(), ohne = tage.reduce((x, e) => x + e[1], 0); if (!w || !(min + ohne)) return '';
-    const ziel = w * 260 - weg, d = min + ohne + fest - ziel, vorbei = Date.UTC(jahr, monat + 1, 1) <= heute(), konto = festerLohn() && !Number.isFinite((daten.geprueft[schluessel(jahr, monat)] || {}).konto);
-    return `${titel('Dein Monat', `${weg ? `Abgelehnte Einsätze sind abgezogen: Diesen Monat sind es ${std(ziel)} statt ${std(w * 260)} Std. ` : ''}${std(w * 260)} Std. sind der Durchschnitt übers Jahr. In kurzen Monaten landest du auch bei voller Arbeitszeit etwas darunter, in langen darüber. Das stimmt nur, wenn alle Zettel und freien Tage des Monats in der App sind.`)}<p class="ergebnis">${Math.abs(d) < .3 ? `<b>±0,00 Std.</b> genau deine ${std(ziel)} Std. im Monat` : d > 0 ? `<b>+${std(d)} Std.</b> ${konto ? 'aufs Stundenkonto' : `über deinen ${std(ziel)} Std. im Monat`}` : vorbei ? `<b>−${std(-d)} Std.</b> ${konto ? 'vom Stundenkonto' : `unter deinen ${std(ziel)} Std. im Monat`}` : `<b>${std(-d)} Std.</b> fehlen noch bis zu deinen ${std(ziel)} Std. im Monat`}</p><div class="karten">${posten('Gearbeitet', '', std(min) + ' Std.')}${Object.keys(GRUND).map(k => [GRUND[k][0], tage.reduce((x, e) => x + (e[2] === k ? e[1] : 0), 0)]).filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}${fest ? posten('Feiertage frei', '', std(fest) + ' Std.') : ''}<div class="summe"><span>Zusammen</span><span>${std(min + ohne + fest)} Std.</span></div></div>${(h => h && konto ? `<p class="leise">${std(h * 60)} Std. hast du dir ausgezahlt. Aufs Zeitkonto kommen diesen Monat deshalb ${(d - h * 60 < 0 ? '−' : '+') + std(Math.abs(d - h * 60))} Std.</p>` : '')(daten.ausgezahlt[schluessel(jahr, monat)])}`;
+    const w = wochenstd(), r = monatsrechnung(min, tage, fest, weg); if (!r) return '';
+    const ohne = r.ohne, ziel = r.ziel, d = r.d, vorbei = Date.UTC(jahr, monat + 1, 1) <= heute(), konto = festerLohn() && !Number.isFinite((daten.geprueft[schluessel(jahr, monat)] || {}).konto);
+    return `${titel('Dein Monat', `${weg ? 'Ein abgelehnter Einsatz füllt auf, was in seiner Woche noch fehlt, wird dafür aber vom Lohn abgezogen. ' : ''}${std(w * 260)} Std. sind der Durchschnitt übers Jahr. In kurzen Monaten landest du auch bei voller Arbeitszeit etwas darunter, in langen darüber. Das stimmt nur, wenn alle Zettel und freien Tage des Monats in der App sind.`)}<p class="ergebnis">${Math.abs(d) < .3 ? `<b>±0,00 Std.</b> genau deine ${std(ziel)} Std. im Monat` : d > 0 ? `<b>+${std(d)} Std.</b> ${konto ? 'aufs Stundenkonto' : `über deinen ${std(ziel)} Std. im Monat`}` : vorbei ? `<b>−${std(-d)} Std.</b> ${konto ? 'vom Stundenkonto' : `unter deinen ${std(ziel)} Std. im Monat`}` : `<b>${std(-d)} Std.</b> fehlen noch bis zu deinen ${std(ziel)} Std. im Monat`}</p><div class="karten rechnung">${posten('Gearbeitet', '', std(min) + ' Std.')}${Object.keys(GRUND).map(k => [GRUND[k][0], tage.reduce((x, e) => x + (e[2] === k ? e[1] : 0), 0)]).filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}${weg ? posten('Abgelehnt', 'Füllt auf, wird vom Lohn abgezogen', std(weg) + ' Std.') : ''}${fest ? posten('Feiertage frei', '', std(fest) + ' Std.') : ''}<div class="summe"><span>Ist</span><span>${std(r.ist)} Std.</span></div>${posten('Soll im Monat', `${glatt(w * 60)} Std. pro Woche im Schnitt`, '− ' + std(ziel) + ' Std.')}<div class="summe"><span>${vorbei || d >= 0 ? 'Plus/Minus' : 'Fehlt noch'}</span><span>${vorbei || d >= 0 ? vzStd(d) : std(-d)} Std.</span></div></div>${(h => h && konto ? `<p class="leise">${std(h * 60)} Std. hast du dir ausgezahlt. Aufs Zeitkonto kommen diesen Monat deshalb ${(d - h * 60 < 0 ? '−' : '+') + std(Math.abs(d - h * 60))} Std.</p>` : '')(daten.ausgezahlt[schluessel(jahr, monat)])}`;
   }
   function wochenliste(jahr, monat) {
     if (!wochenstd()) return '';
     const wochen = [...new Set([...daten.zettel.map(z => z.mo), ...Object.keys(GRUND).flatMap(k => daten[k]).map(montag), ...Object.keys(daten.nachtrag).map(k => montag(+k))])].filter(mo => { const d = new Date(mo + 3 * TAG); return d.getUTCFullYear() === jahr && d.getUTCMonth() === monat; }).sort((a, b) => a - b)
-      .map(mo => ({ mo, ist: daten.zettel.filter(z => z.mo === mo).reduce((s, z) => s + summe(z), 0) + nachWoche(mo) + freiWoche(mo), frei: nachGrund(wochenpaare(mo)), vorbei: mo + 7 * TAG <= heute() })).filter(w => w.ist || ALLE7.some(i => grundAm(w.mo + i * TAG)));
+      .map(mo => ({ mo, ist: daten.zettel.filter(z => z.mo === mo).reduce((s, z) => s + summe(z), 0) + nachWoche(mo) + freiWoche(mo) + wegWoche(mo), frei: nachGrund(wochenpaare(mo)), vorbei: mo + 7 * TAG <= heute() })).filter(w => w.ist || ALLE7.some(i => grundAm(w.mo + i * TAG)));
     if (!wochen.length) return '';
     const vz = d => (d < 0 ? '−' : d ? '+' : '±') + std(Math.abs(d)), max = Math.max(240, ...wochen.filter(w => w.vorbei).map(w => Math.abs(w.ist - soll(w.mo))));
     const waage = w => { const d = w.vorbei ? w.ist - soll(w.mo) : 0; return `<span class="waage" aria-hidden="true">${d ? `<i class="${d < 0 ? 'minus' : 'plus'}" style="width:${Math.max(4, Math.abs(d) / max * 50).toFixed(1)}%"></i>` : ''}</span>`; };
-    return `${titel('Plus und Minus je Woche', 'Feiertage von Montag bis Freitag und abgelehnte Einsätze senken das Soll. Wochen ohne Eintrag zählen nicht mit. Eine Woche gehört zu dem Monat, in dem ihr Donnerstag liegt.')}<div class="karten">${wochen.map(w => `<div class="zeile"><span class="mitte"><b>KW ${kw(w.mo).nr}</b><span class="leise">${std(w.ist)} von ${glatt(soll(w.mo))} Std.${w.frei ? `<br>davon ${w.frei}` : ''}</span></span>${waage(w)}<span class="std">${w.vorbei ? vz(w.ist - soll(w.mo)) : w.mo > heute() ? 'kommt noch' : 'läuft noch'}</span></div>`).join('')}</div>`;
+    return `${titel('Plus und Minus je Woche', 'Feiertage von Montag bis Freitag senken das Soll. Ein abgelehnter Einsatz füllt auf, was in der Woche fehlt, und wird dafür vom Lohn abgezogen. Wochen ohne Eintrag zählen nicht mit. Eine Woche gehört zu dem Monat, in dem ihr Donnerstag liegt.')}<div class="karten">${wochen.map(w => `<div class="zeile"><span class="mitte"><b>KW ${kw(w.mo).nr}</b><span class="leise">${std(w.ist)} von ${glatt(soll(w.mo))} Std.${w.frei ? `<br>davon ${w.frei}` : ''}</span></span>${waage(w)}<span class="std">${w.vorbei ? vz(w.ist - soll(w.mo)) : w.mo > heute() ? 'kommt noch' : 'läuft noch'}</span></div>`).join('')}</div>`;
   }
   /* ---------- Unternehmen: Infos und Suche ---------- */
   const infoZu = name => daten.infos.find(k => k.name === name);
@@ -798,12 +817,17 @@
     return l.length ? `<div class="karten">${l.map(f => `<button class="zeile" data-akt="firma" data-name="${esc(f.name)}">${kuerzel(f.name)}<span class="mitte"><b>${esc(f.name)}</b><span class="leise">${[[...f.orte].slice(0, 2).map(esc).join(', '), f.zettel.length ? `${f.zettel.length} Zettel, ${std(f.min)} Std.` : 'noch kein Zettel'].filter(Boolean).join('<br>')}</span></span>${RECHTS}</button>`).join('')}</div>`
       : alle.length ? leer('Nichts gefunden', 'Versuch es mit einem anderen Wort.') : leer('Noch keine Unternehmen', 'Sie erscheinen hier, sobald du einen Stundenzettel anlegst.');
   }
-  const vFirmen = () => `<h1 class="seite">Unternehmen</h1><div class="suchfeld">${bild(ZEICHEN.lupe, 20)}<input type="text" id="suche" value="${esc(suche)}" placeholder="Name, Ort oder Ansprechpartner" aria-label="Unternehmen suchen" autocomplete="off" enterkeyhint="search"></div><div id="firmenliste">${firmenliste()}</div>`;
+  const vFirmen = () => `<div class="titel seitentitel"><h1 class="seite">Unternehmen</h1><button class="plusknopf" data-akt="firmaneu">${PLUS}Hinzufügen</button></div><div class="suchfeld">${bild(ZEICHEN.lupe, 20)}<input type="text" id="suche" value="${esc(suche)}" placeholder="Name, Ort oder Ansprechpartner" aria-label="Unternehmen suchen" autocomplete="off" enterkeyhint="search"></div><div id="firmenliste">${firmenliste()}</div>`;
   // Route mit Waze (öffnet die App, ohne Waze die Internetseite) oder Apple Karten. Ziel ist nur die Adresse für die Route; der Einsatzort steht nur auf dem Stundenzettel
   function firmenknoepfe(f) {
     const tel = (f.info.tel || '').replace(/[^\d+]/g, ''), adresse = (f.info.adresse || '').trim(), ziel = encodeURIComponent(adresse);
     return `${adresse ? `<p>Route nach: ${esc(adresse)}</p><a class="erst" href="https://waze.com/ul?q=${ziel}&amp;navigate=yes" target="_blank" rel="noopener">${bild(ZEICHEN.karte, 20)}Route mit Waze</a><a href="https://maps.apple.com/?q=${ziel}" target="_blank" rel="noopener">Karten</a>` : '<p>Für die Route trag unten die Adresse ein.</p>'}${tel.length > 2 ? `<a href="tel:${tel}">${bild(ZEICHEN.tel, 20)}Anrufen</a>` : ''}`;
   }
+  const vFirmaNeu = () => `<div class="kopf"><button class="zurueck ohne" data-akt="firmazu">Abbrechen</button></div><h1>Unternehmen hinzufügen</h1>
+      <p class="leise">Danach steht es beim nächsten neuen Stundenzettel zum Antippen bereit.</p>
+      <div class="karten feld"><label>Name des Unternehmens<input type="text" id="neuname" autocomplete="off" enterkeyhint="next"></label>
+      <label>Einsatzort (steht auf dem Stundenzettel)<input type="text" id="neuort" placeholder="Stadt" autocomplete="off" enterkeyhint="done"></label></div>
+      <p class="fehler" id="neufehler"></p><button class="haupt" data-akt="firmaspeichern">Speichern</button>`;
   const firma = () => unternehmen().find(f => f.name === ansicht.name) || { name: ansicht.name, orte: new Set(), zettel: [], min: 0, tage: new Set(), info: {} };
   function vFirma() {
     const f = firma(), i = f.info;
@@ -925,7 +949,7 @@
     const liste = [...firmen].sort((x, y) => y[1].min - x[1].min), feste = [...feiertage(jahr)].filter(([ms]) => new Date(ms).getUTCMonth() === monat), tagzahl = n => n === 1 ? '1 Tag' : n + ' Tage';
     const ohne = Object.keys(GRUND).flatMap(k => daten[k]).filter(t => { const d = new Date(t); return d.getUTCFullYear() === jahr && d.getUTCMonth() === monat && !festfrei(t); }).sort((a, b) => a - b).map(t => [t, freiMin(montag(t), (t - montag(t)) / TAG), grundAm(t)]), frei = ohne.reduce((x, e) => x + e[1], 0), weg = ohne.reduce((x, e) => x + unbezahlt(montag(e[0]), (e[0] - montag(e[0])) / TAG), 0), fest = feste.filter(([ms]) => festfrei(ms)).reduce((x, [ms]) => x + tagesrest(montag(ms), (ms - montag(ms)) / TAG), 0);
     const teile = {
-      ueberblick: () => `${fehlliste(jahr, monat)}
+      ueberblick: () => `${monatskarte(jahr, monat, alles, ohne, fest, weg)}${fehlliste(jahr, monat)}
         ${liste.length ? `<h2>Unternehmen</h2>${firmenanteile(liste.map(([name, e]) => [name, e.min, tagzahl(e.tage.size)]), alles)}${offene ? `<p class="leise">Davon ${std(offene)} Std. noch ohne Kundenunterschrift.</p>` : ''}` : ohne.length ? '' : leer('Keine Stunden in diesem Monat')}
         ${ohne.length ? `<h2>Nicht gearbeitet</h2><div class="karten">${bloecke(ohne).map(b => `<div class="zeile"><span class="bildchen">${bild(ZEICHEN[b.g])}</span><span class="mitte"><b>${GRUND[b.g][0]}</b><span class="leise">${b.n > 1 ? `${tagkurz(b.von)} – ${tagkurz(b.bis)}, ${b.n} Tage` : tagkurz(b.von)}</span></span><span class="std">${b.g === 'abgelehnt' ? 'unbezahlt' : b.g === 'ausgleich' ? 'frei' : b.g === 'frei' ? '0,00 Std.' : wochenstd() ? std(b.min) + ' Std.' : '–'}</span></div>`).join('')}</div>` : ''}
         ${feste.length ? `<h2>Feiertage in NRW</h2><div class="karten">${feste.map(([ms, n]) => `<div class="zeile"><span class="bildchen">${bild(ZEICHEN.fest)}</span><span class="mitte"><b>${n}</b></span><span class="std">${tagkurz(ms)}</span></div>`).join('')}</div>` : ''}
@@ -1243,6 +1267,15 @@
       ansicht = { art: 'firma', name, zurueck: ansicht }; zeige();
     },
     firmazu() { ansicht = ansicht.zurueck; zeige(); },
+    firmaneu() { ansicht = { art: 'firmaneu', zurueck: { art: 'firmen' } }; zeige(); const f = $('#neuname'); if (f) f.focus(); },
+    firmaspeichern() {
+      const name = $('#neuname').value.trim(), ort = $('#neuort').value.trim();
+      if (!name) { $('#neufehler').textContent = 'Bitte den Namen eintragen.'; wackle($('#neuname')); return; }
+      if (unternehmen().some(f => f.name.toLowerCase() === name.toLowerCase())) { const f = unternehmen().find(f => f.name.toLowerCase() === name.toLowerCase()); ansicht = { art: 'firma', name: f.name, zurueck: { art: 'firmen' } }; zeige(); melde('Dieses Unternehmen gibt es schon.'); return; }
+      daten.kunden = [{ name, ort }, ...daten.kunden].slice(0, 100);
+      if (!speichern()) { daten.kunden = daten.kunden.slice(1); return; }
+      ansicht = { art: 'firma', name, zurueck: { art: 'firmen' } }; zeige(); melde('Unternehmen gespeichert.');
+    },
     async firmaweg() {
       if (!await frage(`„${ansicht.name}“ entfernen?`, 'Alle Infos zu diesem Unternehmen werden gelöscht.', 'Entfernen', 'Abbrechen', 'gefahr')) return;
       daten.infos = daten.infos.filter(k => k.name !== ansicht.name); daten.kunden = daten.kunden.filter(k => k.name !== ansicht.name); speichern(); tu.firmen();
