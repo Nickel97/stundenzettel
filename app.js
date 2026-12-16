@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 34; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 35; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -953,7 +953,7 @@
       lohn: () => `${zahl(daten.lohn.stunde) ? lohnliste(alles, art, frei, fest, weg, ohne.filter(e => e[2] === 'urlaub').reduce((x, e) => x + e[1], 0), jahr, monat) || '<p class="leise abstand">In diesem Monat sind noch keine Stunden eingetragen.</p>' : leer('Was kommt ungefähr raus?', 'Trag deinen Stundenlohn ein. Dann schätzt die App deinen Bruttolohn.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')}${pruefjahr(jahr, monat)}`
     };
     return `<section class="tafel">${tafelkopf(MONATE[monat], jahr, ['monatzurueck', 'Voriger Monat'], ['monatvor', 'Nächster Monat'])}
-      ${gross(alles)}<p class="konto">${tage.size ? `<b>${tage.size}</b> ${tage.size === 1 ? 'Arbeitstag' : 'Arbeitstage'}${(u => u ? ` bei ${u === 1 ? 'einem Unternehmen' : u + ' Unternehmen'}` : '')(liste.filter(x => x[0] !== NACH).length)}` : 'Noch keine Arbeitstage'}</p>${monatskalender(jahr, monat)}</section>
+      ${gross(alles + frei + fest)}<p class="konto">${frei + fest ? `davon ${std(alles)} gearbeitet · ` : ''}${tage.size ? `<b>${tage.size}</b> ${tage.size === 1 ? 'Arbeitstag' : 'Arbeitstage'}${(u => u ? ` bei ${u === 1 ? 'einem Unternehmen' : u + ' Unternehmen'}` : '')(liste.filter(x => x[0] !== NACH).length)}` : 'Noch keine Arbeitstage'}</p>${monatskalender(jahr, monat)}</section>
       <div class="reiter" role="group" aria-label="Bereich">${[['ueberblick', 'Überblick'], ['konto', 'Zeitkonto'], ['lohn', 'Lohn']].map(([k, n]) => `<button data-akt="reiter" data-k="${k}" aria-pressed="${k === reiter}">${n}</button>`).join('')}</div>
       ${teile[reiter]()}`;
   }
