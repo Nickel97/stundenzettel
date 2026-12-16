@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 35; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 36; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -946,7 +946,8 @@
         ${liste.length ? `<h2>Unternehmen</h2>${firmenanteile(liste.map(([name, e]) => [name, e.min, tagzahl(e.tage.size)]), alles)}${offene ? `<p class="leise">Davon ${std(offene)} Std. noch ohne Kundenunterschrift.</p>` : ''}` : ohne.length ? '' : leer('Keine Stunden in diesem Monat')}
         ${ohne.length ? `<h2>Nicht gearbeitet</h2><div class="karten">${bloecke(ohne).map(b => `<div class="zeile"><span class="bildchen">${bild(ZEICHEN[b.g])}</span><span class="mitte"><b>${GRUND[b.g][0]}</b><span class="leise">${b.n > 1 ? `${tagkurz(b.von)} – ${tagkurz(b.bis)}, ${b.n} Tage` : tagkurz(b.von)}</span></span><span class="std">${b.g === 'abgelehnt' ? 'unbezahlt' : b.g === 'ausgleich' ? 'frei' : b.g === 'frei' ? '0,00 Std.' : wochenstd() ? std(b.min) + ' Std.' : '–'}</span></div>`).join('')}</div>` : ''}
         ${feste.length ? `<h2>Feiertage in NRW</h2><div class="karten">${feste.map(([ms, n]) => `<div class="zeile"><span class="bildchen">${bild(ZEICHEN.fest)}</span><span class="mitte"><b>${n}</b></span><span class="std">${tagkurz(ms)}</span></div>`).join('')}</div>` : ''}
-        <h2>Listen</h2><div class="karten"><button class="zeile" data-akt="jahr"><span class="bildchen">${bild(ZEICHEN.buch)}</span><span class="mitte"><b>Jahresliste ${jahr}</b><span class="leise">Auch für die Steuer</span></span>${RECHTS}</button><button class="zeile" data-akt="monatexcel"><span class="bildchen">${bild(ZEICHEN.liste)}</span><span class="mitte"><b>Excel-Liste ${MONATE[monat]}</b><span class="leise">Jeder Tag in einer Zeile</span></span>${RECHTS}</button></div>`,
+        <h2>Listen</h2><div class="karten"><button class="zeile" data-akt="jahr"><span class="bildchen">${bild(ZEICHEN.buch)}</span><span class="mitte"><b>Jahresliste ${jahr}</b><span class="leise">Auch für die Steuer</span></span>${RECHTS}</button><button class="zeile" data-akt="monatexcel"><span class="bildchen">${bild(ZEICHEN.liste)}</span><span class="mitte"><b>Excel-Liste ${MONATE[monat]}</b><span class="leise">Jeder Tag in einer Zeile</span></span>${RECHTS}</button></div>
+        ${monatsinhalt(jahr, monat).leer ? '' : `<button class="neben rot monatweg" data-akt="monatweg">${MONATE[monat]} komplett löschen</button>`}`,
       konto: () => !wochenstd() ? leer('Dein Zeitkonto', 'Trag deine Stunden pro Woche ein. Dann siehst du hier Plus- und Minusstunden.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')
         : `${monatsstand(jahr, monat, alles, ohne, fest, weg)}${kontoliste(jahr, monat)}${wochenliste(jahr, monat)}
         ${art.sa + art.so + art.ft + art.na ? `${titel(`Wochenende${art.na ? ', Feiertage und Nacht' : ' und Feiertage'}`, 'Schon in den Stunden oben enthalten. Nach Mitternacht zählt der neue Tag. Fällt ein Feiertag auf einen Sonntag, zählt er als Feiertag. Heiligabend und Silvester zählen ab 14 Uhr als Feiertag.')}<div class="karten">${[['Samstag', art.sa], ['Sonntag', art.so], ['Feiertag', art.ft], ['Nacht', art.na]].filter(x => x[1]).map(([n, m]) => posten(n, '', std(m) + ' Std.')).join('')}</div>` : ''}`.trim() || leer('Noch nichts zu rechnen', 'Sobald in diesem Monat etwas eingetragen ist, siehst du hier dein Zeitkonto.'),
@@ -968,6 +969,14 @@
     warten(); zeige(); const f = $('#pw'); if (f) f.focus();
   }
   // Was die App für einen Monat kennt, je Tag: gearbeitete Minuten und freie Minuten mit Grund
+  // Alles, was in einem Monat eingetragen ist (für „Monat löschen“)
+  function monatsinhalt(jahr, monat) {
+    const drin = t => { const d = new Date(t); return d.getUTCFullYear() === jahr && d.getUTCMonth() === monat; }, k = schluessel(jahr, monat);
+    const tage = daten.zettel.reduce((x, z) => x + z.tage.filter((v, i) => v && drin(z.mo + i * TAG)).length, 0);
+    const gruende = Object.keys(GRUND).reduce((x, g) => x + daten[g].filter(drin).length, 0), nach = Object.keys(daten.nachtrag).filter(t => drin(+t)).length;
+    const leerzettel = daten.zettel.filter(z => !z.tage.some(Boolean) && drin(z.mo)).length;
+    return { drin, k, tage, gruende, nach, leerzettel, leer: !tage && !gruende && !nach && !leerzettel && !daten.geprueft[k] && !daten.ausgezahlt[k] };
+  }
   function monatstage(jahr, monat) {
     const tage = new Map(), art = { ...LEERART };
     for (let t = Date.UTC(jahr, monat, 1); new Date(t).getUTCMonth() === monat; t += TAG) {
@@ -1233,6 +1242,17 @@
     nachalle() { const a = ansicht.a; for (const k of Object.keys(daten.nachtrag)) { const d = new Date(+k); if (d.getUTCFullYear() === a.jahr && d.getUTCMonth() === a.monat) delete daten.nachtrag[k]; } speichern(); zeige(false); melde('Übernommene Tage entfernt.'); },
     nachweg() { for (const i of ALLE7) delete daten.nachtrag[woche + i * TAG]; speichern(); zeige(false); melde('Übernommene Stunden entfernt.'); },
     abhaken() { const a = ansicht.a; daten.geprueft[schluessel(a.jahr, a.monat)] = { am: heute(), konto: a.konto, anders: ansicht.anders }; speichern(); zeige(false); feiern(); melde(MONATE[a.monat] + ' ist abgehakt.'); },
+    async monatweg() {
+      const { jahr, monat } = ansicht, m = monatsinhalt(jahr, monat), name = MONATE[monat] + ' ' + jahr;
+      const teile = [m.tage && (m.tage === 1 ? '1 Arbeitstag' : m.tage + ' Arbeitstage'), m.gruende && (m.gruende === 1 ? '1 Tag mit Urlaub, Krank oder Ähnlichem' : m.gruende + ' Tage mit Urlaub, Krank oder Ähnlichem'), m.nach && 'übernommene Stunden', daten.geprueft[m.k] && 'die abgehakte Abrechnung', daten.ausgezahlt[m.k] && 'ausgezahlte Stunden'].filter(Boolean);
+      if (!await frage(name + ' löschen?', `Gelöscht wird alles aus diesem Monat: ${teile.join(', ') || 'leere Stundenzettel'}. Bei einer Woche über den Monatswechsel bleiben die Tage im anderen Monat. Das lässt sich nicht rückgängig machen. Mach vorher am besten eine Sicherung.`, 'Ja, alles löschen', 'Abbrechen', 'gefahr')) return;
+      for (const z of daten.zettel) z.tage = z.tage.map((v, i) => m.drin(z.mo + i * TAG) ? null : v);
+      daten.zettel = daten.zettel.filter(z => z.tage.some(Boolean) || !m.drin(z.mo) && !m.drin(z.mo + 6 * TAG));
+      for (const g of Object.keys(GRUND)) daten[g] = daten[g].filter(t => !m.drin(t));
+      for (const t of Object.keys(daten.nachtrag)) if (m.drin(+t)) delete daten.nachtrag[t];
+      delete daten.geprueft[m.k]; delete daten.ausgezahlt[m.k];
+      speichern(); zeige(); melde(name + ' ist gelöscht.');
+    },
     hakenweg() { const a = ansicht.a; delete daten.geprueft[schluessel(a.jahr, a.monat)]; speichern(); zeige(false); },
     abrechnung() { $('#abrechnung').click(); },
     pwoeffnen() { const p = $('#pw').value; if (p) pruefeAbrechnung(ansicht.bytes, p); },
