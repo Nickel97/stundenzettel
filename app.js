@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 37; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 38; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -537,15 +537,15 @@
     return `<span class="kuerzel ${farbe(name)}" aria-hidden="true">${esc((w.length > 1 ? [...w[0]][0] + [...w[1]][0] : [...(w[0] || '?')].slice(0, 2).join('')).toUpperCase())}</span>`;
   }
 
-  // Die Woche als Bild: je Tag eine Spur, darauf die Schichten zu ihrer echten Uhrzeit; Pausen sind Lücken
+  // Die Woche als Bild: je Tag eine Spur, darauf die Schichten zu ihrer echten Uhrzeit; Pausen sind Lücken. Mindestens 6 bis 22 Uhr, Linien alle 4 Std. ab Beginn
   function wochenbild(liste) {
     const tage = TAGE.map((n, i) => {
       const t = woche + i * TAG, s = liste.filter(z => z.tage[i]).map(z => [z, rechne(z.tage[i])]);
       return { n, i, t, s, min: s.reduce((x, e) => x + e[1].min, 0) + nachMin(t), nach: nachMin(t), fest: feiertag(t), grund: grundAm(t), frei: freiMin(woche, i) };
     });
-    const r = tage.flatMap(d => d.s.map(e => e[1])).filter(e => e.von !== undefined), a = Math.min(360, ...r.map(e => Math.floor(e.von / 60) * 60)), b = Math.max(1080, ...r.map(e => Math.ceil(e.bis / 60) * 60));
+    const r = tage.flatMap(d => d.s.map(e => e[1])).filter(e => e.von !== undefined), a = Math.min(360, ...r.map(e => Math.floor(e.von / 60) * 60)), b = Math.max(1320, ...r.map(e => Math.ceil(e.bis / 60) * 60));
     const lage = m => (m - a) / (b - a) * 100, schritt = b - a > 960 ? 360 : b - a > 720 ? 240 : 180, linien = [];
-    for (let m = Math.ceil(a / schritt) * schritt; m <= b; m += schritt) linien.push(m);
+    for (let m = a; m <= b; m += schritt) linien.push(m);
     const worte = d => d.n + (d.fest ? ` (${d.fest})` : '') + (d.grund && !d.min ? ` ${GRUND[d.grund][0]}${d.frei ? `, zählt ${std(d.frei)} Stunden` : ''}` : ` ${std(d.min)} Stunden`);
     const block = (z, von, bis) => `<i class="${farbe(z.kunde)}" style="top:${lage(von).toFixed(2)}%;height:${(lage(bis) - lage(von)).toFixed(2)}%"></i>`;
     const spalte = d => {
