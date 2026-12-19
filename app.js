@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 36; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 37; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -120,7 +120,10 @@
     return l;
   }
   const grundhinweis = t => { const g = grundAm(t); return g ? `An diesem Tag ist „${GRUND[g][0]}“ eingetragen. Stimmt das noch? Ändern kannst du es in der Woche unter „Nicht gearbeitet?“.` : ''; };
-  const tageshinweis = (z, i) => [pausenhinweis(z.tage[i]), ...zeithinweise(z.mo + i * TAG, z), grundhinweis(z.mo + i * TAG)].filter(Boolean).join('\n');
+  // Andere Zettel derselben Woche, die diesen Tag schon belegen
+  const belegtVon = (z, i) => daten.zettel.filter(x => x !== z && x.mo === z.mo && x.tage[i]).map(x => { const r = rechne(x.tage[i]); return (x.kunde.trim() || 'einem anderen Zettel') + (r.von !== undefined && x.tage[i].von && x.tage[i].bis ? ` (${x.tage[i].von} – ${x.tage[i].bis})` : ''); });
+  const belegthinweis = (z, i) => { const l = belegtVon(z, i); return l.length ? `Dieser Tag ist schon belegt: ${l.join(', ')}. Prüf, ob du hier wirklich noch etwas eintragen willst.` : ''; };
+  const tageshinweis = (z, i) => [belegthinweis(z, i), pausenhinweis(z.tage[i]), ...zeithinweise(z.mo + i * TAG, z), grundhinweis(z.mo + i * TAG)].filter(Boolean).join('\n');
   const summe = z => z.tage.reduce((s, t) => s + (t ? rechne(t).min : 0), 0);
   // Minuten am Samstag, Sonntag und Feiertag. Nach Mitternacht zählt der neue Tag, Feiertag geht vor Sonntag.
   // „na“ = Nachtstunden (nur wenn ein Nachtzuschlag eingetragen ist). zso/zft/zna = Minuten mit Zuschlag: Es gilt immer nur der höchste.
@@ -680,8 +683,8 @@
   }
 
   function vTag(z, t, i) {
-    const auf = t && offen === i, r = t && rechne(t), tag = z.mo + i * TAG, fest = feiertag(tag), zeit = t && !auf && r.von !== undefined ? `${esc(t.von)} – ${esc(t.bis)}` : '', g = grundAm(tag);
-    return `<div class="tag${t ? ' ja' : ''}${auf ? ' auf' : ''}${i === 6 || fest ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender"><i>${TAGE[i].slice(0, 2)}</i>${kurz(tag).slice(0, 2)}</span><span class="mitte"><b>${TAGE[i]}</b>${fest || zeit || i > 4 ? `<small${fest ? ' class="fest"' : ''}>${[fest, zeit].filter(Boolean).join(', ') || 'Wochenende'}</small>` : ''}${g ? `<small class="grundmarke">${bild(ZEICHEN[g], 15)}${GRUND[g][0]} eingetragen</small>` : ''}</span>
+    const auf = t && offen === i, r = t && rechne(t), tag = z.mo + i * TAG, fest = feiertag(tag), zeit = t && !auf && r.von !== undefined ? `${esc(t.von)} – ${esc(t.bis)}` : '', g = grundAm(tag), belegt = belegtVon(z, i);
+    return `<div class="tag${t ? ' ja' : ''}${auf ? ' auf' : ''}${i === 6 || fest ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender"><i>${TAGE[i].slice(0, 2)}</i>${kurz(tag).slice(0, 2)}</span><span class="mitte"><b>${TAGE[i]}</b>${fest || zeit || i > 4 ? `<small${fest ? ' class="fest"' : ''}>${[fest, zeit].filter(Boolean).join(', ') || 'Wochenende'}</small>` : ''}${belegt.length ? `<small class="grundmarke belegt">${bild(ZEICHEN.blatt, 15)}Belegt: ${esc(belegt.join(', '))}</small>` : ''}${g ? `<small class="grundmarke">${bild(ZEICHEN[g], 15)}${GRUND[g][0]} eingetragen</small>` : ''}</span>
       ${t ? `<span class="std" id="std${i}">${r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.'}</span>` : `<span class="plus">${PLUS}<span class="nurvor">Eintragen</span></span>`}</button>
       ${auf ? `<div class="taginhalt"><div class="paar"><label>Beginn<input type="time" data-tag="${i}" data-feld="von" value="${esc(t.von)}"></label><label>Ende<input type="time" data-tag="${i}" data-feld="bis" value="${esc(t.bis)}"></label></div>
       ${t.p.map((p, j) => `<div class="paar mitweg"><label>${t.p.length > 1 ? j + 1 + '. ' : ''}Pause von<input type="time" data-tag="${i}" data-p="${j}" data-k="0" value="${esc(p[0])}"></label><label>bis<input type="time" data-tag="${i}" data-p="${j}" data-k="1" value="${esc(p[1])}"></label><button class="weg" data-akt="pauseweg" data-i="${i}" data-j="${j}" aria-label="${t.p.length > 1 ? j + 1 + '. ' : ''}Pause entfernen">${WEG}</button></div>`).join('')}
