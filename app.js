@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 39; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 40; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -9,8 +9,9 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, z => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[z]));
 
   /* ---------- Speicher (nur auf diesem Gerät) ---------- */
-  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [], abgelehnt: [], ausgleich: [], frei: [], geprueft: {}, infos: [], nachtrag: {}, ausgezahlt: {}, geplant: [], begruesst: false }; // geplant: Dienste im Voraus { id, t (Tag), kunde, ort, von, bis, p }, zählen erst nach „Hat stattgefunden“; // infos: je Unternehmen { name, person, tel, adresse, treff }; // ohne (kein Einsatz), urlaub, krank, abgelehnt (unbezahlt), ausgleich (frei für Wochenendarbeit), frei (einfach frei): freie Tage (ms); geprueft: '2026-11' → { am, konto (Stunden laut Abrechnung), anders (abweichende Tage) }; lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
+  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [], abgelehnt: [], ausgleich: [], frei: [], geprueft: {}, infos: [], nachtrag: {}, ausgezahlt: {}, geplant: [], km: { tacho: [], strecken: [], abw: {}, fahrten: [], heim: '' }, begruesst: false }; // geplant: Dienste im Voraus { id, t (Tag), kunde, ort, von, bis, p }, zählen erst nach „Hat stattgefunden“; // infos: je Unternehmen { name, person, tel, adresse, treff }; // ohne (kein Einsatz), urlaub, krank, abgelehnt (unbezahlt), ausgleich (frei für Wochenendarbeit), frei (einfach frei): freie Tage (ms); geprueft: '2026-11' → { am, konto (Stunden laut Abrechnung), anders (abweichende Tage) }; lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
   try { daten = Object.assign(daten, JSON.parse(localStorage.getItem('sz.daten') || '{}')); } catch (e) { /* leer starten */ }
+  daten.km = Object.assign({ tacho: [], strecken: [], abw: {}, fahrten: [], heim: '' }, daten.km); // Dienstwagen-Kilometer, siehe unten
   function speichern() {
     try { localStorage.setItem('sz.daten', JSON.stringify(daten)); try { offenMerken(); } catch (e) {} return true; }
     catch (e) { melde('Der Speicher ist voll. Bitte alte Stundenzettel löschen.'); return false; }
@@ -287,7 +288,7 @@
   function offenMerken() {
     const l = offeneZettel(), n = l.filter(z => z.mo < montag(heute())).length;
     if (navigator.setAppBadge && (!window.Notification || Notification.permission === 'granted')) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
-    if (window.caches) caches.open('sz-status').then(c => c.put('status', new Response(JSON.stringify({ zettel: l.map(z => ({ mo: z.mo })) }), { headers: { 'Content-Type': 'application/json' } }))).catch(() => {});
+    if (window.caches) caches.open('sz-status').then(c => c.put('status', new Response(JSON.stringify({ zettel: l.map(z => ({ mo: z.mo })), tacho: daten.km.tacho.length ? Math.max(...daten.km.tacho.map(e => e.t)) : null }), { headers: { 'Content-Type': 'application/json' } }))).catch(() => {});
   }
   // Mitteilungen (Web-Push, iPhone ab iOS 16.4, nur als App vom Home-Bildschirm). Öffentlicher Schlüssel, der private liegt nur bei GitHub.
   const PUSH_SCHLUESSEL = 'BCKQ-wJc3sed0HBJEM-aWEdFMjwDanI06x4gl53qiaiXaphOBmc60c-CvnjkfrhnZFuL2lF618_2bnwOThY40dY';
@@ -336,11 +337,12 @@
       sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true, fertigAm: tag(z.fertigAm) || undefined, abgegeben: z.abgegeben === true || undefined
     }));
     return { name: text(d.name), gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'basis', 'so', 'ft', 'na', 'kf', 'kinder', 'kvz', 'zuz', 'km'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), wagen: text(d.lohn && d.lohn.wagen).slice(0, 12), stkl: /^[1-6]$/.test(d.lohn && d.lohn.stkl) ? d.lohn.stkl : '', kirche: d.lohn && d.lohn.kirche === 'ja' ? 'ja' : '', antrieb: d.lohn && /^[he]$/.test(d.lohn.antrieb) ? d.lohn.antrieb : '', art: d.lohn && d.lohn.art === 'stunden' ? 'stunden' : '', nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), geprueft: Object.fromEntries(Object.entries(d.geprueft || {}).filter(([k, g]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && g && Number.isInteger(g.am)).map(([k, g]) => [k, { am: g.am, konto: Number.isFinite(g.konto) ? g.konto : undefined, anders: Number.isInteger(g.anders) ? g.anders : undefined }])), ausgezahlt: Object.fromEntries(Object.entries(d.ausgezahlt && typeof d.ausgezahlt === 'object' ? d.ausgezahlt : {}).filter(([k, h]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && Number.isFinite(h) && h > 0 && h < 1000)), nachtrag: Object.fromEntries(Object.entries(d.nachtrag && typeof d.nachtrag === 'object' ? d.nachtrag : {}).filter(([k, h]) => Number.isInteger(+k) && +k % TAG === 0 && Number.isFinite(h) && h > 0 && h <= 24)), begruesst: true, infos: (Array.isArray(d.infos) ? d.infos : []).filter(k => k && text(k.name).trim()).map(k => ({ name: text(k.name).trim(), person: text(k.person), tel: text(k.tel), adresse: text(k.adresse), treff: typeof k.treff === 'string' ? k.treff.slice(0, 1000) : '' })), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel,
-      geplant: (Array.isArray(d.geplant) ? d.geplant : []).filter(g => g && Number.isInteger(g.t) && g.t % TAG === 0 && zeit(g.von) && zeit(g.bis)).slice(0, 300).map((g, i) => ({ id: Date.now().toString(36) + 'g' + i, t: g.t, kunde: text(g.kunde), ort: text(g.ort), von: g.von, bis: g.bis, p: (Array.isArray(g.p) ? g.p : []).filter(Array.isArray).slice(0, 2).map(p => [zeit(p[0]), zeit(p[1])]) })) };
+      km: kmPruefe(d.km), geplant: (Array.isArray(d.geplant) ? d.geplant : []).filter(g => g && Number.isInteger(g.t) && g.t % TAG === 0 && zeit(g.von) && zeit(g.bis)).slice(0, 300).map((g, i) => ({ id: Date.now().toString(36) + 'g' + i, t: g.t, kunde: text(g.kunde), ort: text(g.ort), von: g.von, bis: g.bis, p: (Array.isArray(g.p) ? g.p : []).filter(Array.isArray).slice(0, 2).map(p => [zeit(p[0]), zeit(p[1])]) })) };
   }
   async function einlesen(datei) {
     let j;
-    try { j = JSON.parse(await datei.text()); if (j.app !== 'stundenzettel') throw 0; } catch (e) { melde('Das ist keine gültige Stundenzettel-Sicherung.'); return; }
+    try { j = JSON.parse(await datei.text()); if (j.app !== 'stundenzettel' && j.app !== 'stundenzettel-kilometer') throw 0; } catch (e) { melde('Das ist keine gültige Stundenzettel-Sicherung.'); return; }
+    if (j.app === 'stundenzettel-kilometer') return kmEinlesen(j);
     if (j.geschuetzt) { ansicht = { art: 'entsperren', g: j.geschuetzt, fehler: '' }; zeige(); $('#pw').focus(); } else uebernehmen(j);
   }
   async function entsperren(passwort) {
@@ -387,7 +389,7 @@
     farben = null;
     const vorher = oben === false ? [...app.querySelectorAll('#gesamt, [id^="std"]')].map(e => [e.id, e.textContent]) : [];
     if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
-    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
+    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
     const tabs = ['woche', 'monat', 'firmen', 'einrichten'].includes(ansicht.art);
     const zi = ['woche', 'monat', 'firmen', 'einrichten'].indexOf(ansicht.art), zg = $('#tabs .zeiger');
     if (zi >= 0) { if ($('#tabs').hidden) zg.style.transition = 'none'; zg.style.transform = `translateX(${zi * 100}%)`; void zg.offsetWidth; zg.style.transition = ''; } // gleitet zum neuen Reiter
@@ -534,7 +536,8 @@
     blatt: '<path d="M7 3.500h7l4 4V19a1.500 1.500 0 0 1-1.500 1.500h-9.500A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500zM9 11.500h6M9 15.500h4"/>',
     liste: '<rect x="3.500" y="4.500" width="17" height="15" rx="2.500"/><path d="M3.500 9.500h17M3.500 14.500h17M9.500 9.500v10"/>',
     lupe: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/>',
-    haken: '<path d="M5 12.500l4.500 4.500L19 7.500"/>'
+    haken: '<path d="M5 12.500l4.500 4.500L19 7.500"/>',
+    auto: '<path d="M4.500 16.500v-4l2.200-5.200a1.500 1.500 0 0 1 1.400-.900h7.800a1.500 1.500 0 0 1 1.400.900l2.200 5.200v4zM4.500 12.500h15M7 16.500v2M17 16.500v2"/><circle cx="8" cy="14.500" r=".6"/><circle cx="16" cy="14.500" r=".6"/>'
   };
   const punkt = ok => `<span class="punkt${ok ? ' ok' : ''}" aria-hidden="true">${ok ? HAKEN : ''}</span>`;
   // Überschrift mit „i“: Die Erklärung klappt erst beim Antippen auf
@@ -655,13 +658,14 @@
     const plan = daten.geplant.filter(g => montag(g.t) === woche).sort((a, b) => a.t - b.t || a.von.localeCompare(b.von)), faellig = daten.geplant.filter(g => g.t < heute() && montag(g.t) !== woche).sort((a, b) => a.t - b.t);
     const planmin = plan.reduce((x, g) => x + rechne(planTag(g)).min, 0), s = soll(woche);
     return `<section class="tafel">${tafelkopf('KW ' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], woche === montag(heute()) ? '' : '<button class="zurheute" data-akt="jetzt">Heute</button>')}
-      ${gross(min + freiWoche(woche))}${plusminus(liste)}${planmin ? `<p class="konto geplantzeile">+ ${std(planmin)} Std. geplant${s ? `, zusammen ${std(min + freiWoche(woche) + planmin)} von ${glatt(s)} Std.` : ''}</p>` : ''}
+      ${gross(min + freiWoche(woche))}${plusminus(liste)}${planmin ? `<p class="konto geplantzeile">+ ${std(planmin)} Std. geplant${s ? `, zusammen ${std(min + freiWoche(woche) + planmin)} von ${glatt(s)} Std.` : ''}</p>` : ''}${woche === montag(heute()) ? kmWochenzeile() : ''}
       ${wochenbild(liste)}
       ${aufstellung(min)}
       ${feste.length ? `<p class="festtag">${feste.map(t => `${bild(ZEICHEN.fest, 18)}${kurz(t)} ${feiertag(t)}`).join('<br>')}</p>` : ''}</section>
       ${istIOS && !alsApp ? '<p class="hinweis">Lege die App zuerst auf den Home-Bildschirm: unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“ tippen. Richte sie erst danach ein, denn die Daten aus Safari werden nicht übernommen.</p>' : ''}
       ${eingerichtet ? '' : '<div class="hinweis">Bevor es losgeht, brauchst du noch deine Vorlage, deinen Namen und deine Unterschrift.<span class="wahlzeile"><button class="link stark" data-akt="einrichten">Jetzt einrichten</button></span></div>'}
       ${eingerichtet && sicherungFaellig() ? `<div class="hinweis">${daten.gesichert ? `Deine letzte Sicherung ist vom ${datum(daten.gesichert)}.` : 'Du hast noch keine Sicherung.'} Geht dein Handy kaputt, wären deine Zettel sonst weg.<span class="wahlzeile"><button class="link" data-akt="sichern">Jetzt sichern</button><button class="link zart" data-akt="spaeter">Später</button></span></div>` : ''}
+      ${woche === montag(heute()) ? kmHinweis() : ''}
       ${faellig.length ? `<div class="hinweis erinnerung"><b>${faellig.length === 1 ? '1 geplanter Dienst wartet' : faellig.length + ' geplante Dienste warten'} auf dich.</b> Hat er stattgefunden? Dann trägt ein Tipp ihn in den Stundenzettel ein.</div><div class="karten">${faellig.map(planKarte).join('')}</div>` : ''}
       ${alt.length ? `<div class="hinweis erinnerung"><b>${alt.length === 1 ? '1 Stundenzettel ist' : alt.length + ' Stundenzettel sind'} noch nicht abgeschlossen.</b> ${alt.length === 1 ? 'Er stammt' : 'Sie stammen'} aus früheren Wochen. Hol dir die Unterschrift oder gib ${alt.length === 1 ? 'ihn' : 'sie'} ab.</div><div class="karten">${alt.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}">${kuerzel(z.kunde)}<span class="mitte"><b>${esc(z.kunde) || 'Ohne Namen'}</b><span class="leise">KW ${kw(z.mo).nr}, <span class="offen">${fehlt(z)}</span></span></span>${RECHTS}</button>`).join('')}</div>` : ''}
       ${nachWoche(woche) ? `<div class="karten"><div class="zeile"><span class="bildchen">${bild(ZEICHEN.liste)}</span><span class="mitte"><b>Aus der Abrechnung übernommen</b><span class="leise">${ALLE7.filter(i => nachMin(woche + i * TAG)).map(i => `${TAGE[i].slice(0, 2)} ${std(nachMin(woche + i * TAG))}`).join(', ')} Std.</span></span><button class="link rot" data-akt="nachweg">Entfernen</button></div></div>` : ''}
@@ -723,7 +727,7 @@
   }
   function vTag(z, t, i) {
     const auf = t && offen === i, r = t && rechne(t), tag = z.mo + i * TAG, fest = feiertag(tag), zeit = t && !auf && r.von !== undefined ? `${esc(t.von)} – ${esc(t.bis)}` : '', g = grundAm(tag), belegt = belegtVon(z, i);
-    return `<div class="tag${t ? ' ja' : ''}${auf ? ' auf' : ''}${i === 6 || fest ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender"><i>${TAGE[i].slice(0, 2)}</i>${kurz(tag).slice(0, 2)}</span><span class="mitte"><b>${TAGE[i]}</b>${fest || zeit || i > 4 ? `<small${fest ? ' class="fest"' : ''}>${[fest, zeit].filter(Boolean).join(', ') || 'Wochenende'}</small>` : ''}<small class="zuschlag" id="zuschlag${i}">${zuschlagText(t && zuschlagEuro(z.mo, i, t))}</small>${belegt.length ? `<small class="grundmarke belegt">${bild(ZEICHEN.blatt, 15)}Belegt: ${esc(belegt.join(', '))}</small>` : ''}${g ? `<small class="grundmarke">${bild(ZEICHEN[g], 15)}${GRUND[g][0]} eingetragen</small>` : ''}</span>
+    return `<div class="tag${t ? ' ja' : ''}${auf ? ' auf' : ''}${i === 6 || fest ? ' rot' : ''}"><button class="tagkopf" data-akt="tag" data-i="${i}" aria-expanded="${!!auf}"><span class="kalender"><i>${TAGE[i].slice(0, 2)}</i>${kurz(tag).slice(0, 2)}</span><span class="mitte"><b>${TAGE[i]}</b>${fest || zeit || i > 4 ? `<small${fest ? ' class="fest"' : ''}>${[fest, zeit].filter(Boolean).join(', ') || 'Wochenende'}</small>` : ''}<small class="zuschlag" id="zuschlag${i}">${zuschlagText(t && zuschlagEuro(z.mo, i, t))}</small>${t && r.min ? `<small class="kmmarke">${kmMarke(tag, z.kunde, z.ort)}</small>` : ''}${belegt.length ? `<small class="grundmarke belegt">${bild(ZEICHEN.blatt, 15)}Belegt: ${esc(belegt.join(', '))}</small>` : ''}${g ? `<small class="grundmarke">${bild(ZEICHEN[g], 15)}${GRUND[g][0]} eingetragen</small>` : ''}</span>
       ${t ? `<span class="std" id="std${i}">${r.fehler ? 'unvollständig' : r.ohne ? 'ohne Stunden' : std(r.min) + ' Std.'}</span>` : `<span class="plus">${PLUS}<span class="nurvor">Eintragen</span></span>`}</button>
       ${auf ? `<div class="taginhalt">${(d => d.length ? `<div class="dienste"><small>Deine Dienste bei ${esc(z.kunde.trim())}</small><div class="chips" role="group" aria-label="Dienst übernehmen">${d.map((e, k) => `<button data-akt="dienst" data-i="${i}" data-k="${k}" aria-pressed="${dienstSchluessel(e) === dienstSchluessel(t)}"><span>${e.von} – ${e.bis}</span><small>${std(e.min)} Std.</small></button>`).join('')}</div></div>` : '')(dienstzeiten(z))}<div class="paar"><label>Beginn<input type="time" data-tag="${i}" data-feld="von" value="${esc(t.von)}"></label><label>Ende<input type="time" data-tag="${i}" data-feld="bis" value="${esc(t.bis)}"></label></div>
       ${t.p.map((p, j) => `<div class="paar mitweg"><label>${t.p.length > 1 ? j + 1 + '. ' : ''}Pause von<input type="time" data-tag="${i}" data-p="${j}" data-k="0" value="${esc(p[0])}"></label><label>bis<input type="time" data-tag="${i}" data-p="${j}" data-k="1" value="${esc(p[1])}"></label><button class="weg" data-akt="pauseweg" data-i="${i}" data-j="${j}" aria-label="${t.p.length > 1 ? j + 1 + '. ' : ''}Pause entfernen">${WEG}</button></div>`).join('')}
@@ -988,7 +992,7 @@
         ${liste.length ? `<h2>Unternehmen</h2>${firmenanteile(liste.map(([name, e]) => [name, e.min, tagzahl(e.tage.size)]), alles)}${offene ? `<p class="leise">Davon ${std(offene)} Std. noch ohne Kundenunterschrift.</p>` : ''}` : ohne.length ? '' : leer('Keine Stunden in diesem Monat')}
         ${ohne.length ? `<h2>Nicht gearbeitet</h2><div class="karten">${bloecke(ohne).map(b => `<div class="zeile"><span class="bildchen">${bild(ZEICHEN[b.g])}</span><span class="mitte"><b>${GRUND[b.g][0]}</b><span class="leise">${b.n > 1 ? `${tagkurz(b.von)} – ${tagkurz(b.bis)}, ${b.n} Tage` : tagkurz(b.von)}</span></span><span class="std">${b.g === 'abgelehnt' ? 'unbezahlt' : b.g === 'ausgleich' ? 'frei' : b.g === 'frei' ? '0,00 Std.' : wochenstd() ? std(b.min) + ' Std.' : '–'}</span></div>`).join('')}</div>` : ''}
         ${feste.length ? `<h2>Feiertage in NRW</h2><div class="karten">${feste.map(([ms, n]) => `<div class="zeile"><span class="bildchen">${bild(ZEICHEN.fest)}</span><span class="mitte"><b>${n}</b></span><span class="std">${tagkurz(ms)}</span></div>`).join('')}</div>` : ''}
-        <h2>Listen</h2><div class="karten"><button class="zeile" data-akt="jahr"><span class="bildchen">${bild(ZEICHEN.buch)}</span><span class="mitte"><b>Jahresliste ${jahr}</b><span class="leise">Auch für die Steuer</span></span>${RECHTS}</button><button class="zeile" data-akt="monatexcel"><span class="bildchen">${bild(ZEICHEN.liste)}</span><span class="mitte"><b>Excel-Liste ${MONATE[monat]}</b><span class="leise">Jeder Tag in einer Zeile</span></span>${RECHTS}</button></div>
+        ${kmMonatZeile(jahr, monat)}<h2>Listen</h2><div class="karten"><button class="zeile" data-akt="jahr"><span class="bildchen">${bild(ZEICHEN.buch)}</span><span class="mitte"><b>Jahresliste ${jahr}</b><span class="leise">Auch für die Steuer</span></span>${RECHTS}</button><button class="zeile" data-akt="monatexcel"><span class="bildchen">${bild(ZEICHEN.liste)}</span><span class="mitte"><b>Excel-Liste ${MONATE[monat]}</b><span class="leise">Jeder Tag in einer Zeile</span></span>${RECHTS}</button></div>
         ${monatsinhalt(jahr, monat).leer ? '' : `<button class="neben rot monatweg" data-akt="monatweg">${MONATE[monat]} komplett löschen</button>`}`,
       konto: () => !wochenstd() ? leer('Dein Zeitkonto', 'Trag deine Stunden pro Woche ein. Dann siehst du hier Plus- und Minusstunden.', '<button class="haupt" data-akt="lohn">Jetzt eintragen</button>')
         : `${monatsstand(jahr, monat, alles, ohne, fest, weg)}${kontoliste(jahr, monat)}${wochenliste(jahr, monat)}
@@ -1104,11 +1108,11 @@
   const planTag = g => ({ von: g.von, bis: g.bis, p: g.p, sonst: '' });
   function planKarte(g) {
     const r = rechne(planTag(g)), mo = montag(g.t), zs = zuschlagEuro(mo, (g.t - mo) / TAG, planTag(g));
-    return `<div class="zeile plan">${kuerzel(g.kunde)}<span class="mitte"><b>${esc(g.kunde)}</b><span class="leise">${tagkurz(g.t)}, ${g.von} – ${g.bis}, ${std(r.min)} Std.${zs ? ' · ' + zuschlagText(zs) : ''}</span><span class="planknoepfe">${g.t <= heute() ? `<button class="link stark" data-akt="planok" data-id="${g.id}">Hat stattgefunden</button>` : ''}<button class="link rot" data-akt="planweg" data-id="${g.id}">Entfernen</button></span></span></div>`;
+    return `<div class="zeile plan">${kuerzel(g.kunde)}<span class="mitte"><b>${esc(g.kunde)}</b><span class="leise">${tagkurz(g.t)}, ${g.von} – ${g.bis}, ${std(r.min)} Std.${zs ? ' · ' + zuschlagText(zs) : ''}${(m => m ? ' · ' + m : '')(kmMarke(g.t, g.kunde, g.ort))}</span><span class="planknoepfe">${g.t <= heute() ? `<button class="link stark" data-akt="planok" data-id="${g.id}">Hat stattgefunden</button>` : ''}<button class="link rot" data-akt="planweg" data-id="${g.id}">Entfernen</button></span></span></div>`;
   }
   function planinfo() {
     const a = ansicht; if (!a.von || !a.bis) return ''; const t = planTag(a), r = rechne(t); if (r.fehler) return '';
-    const mo = montag(a.tag); return std(r.min) + ' Std.' + (zuschlagEuro(mo, (a.tag - mo) / TAG, t) ? ' · ' + zuschlagText(zuschlagEuro(mo, (a.tag - mo) / TAG, t)) : '');
+    const mo = montag(a.tag), km = kmMarke(a.tag, a.kunde || '', a.ort || ''); return std(r.min) + ' Std.' + (zuschlagEuro(mo, (a.tag - mo) / TAG, t) ? ' · ' + zuschlagText(zuschlagEuro(mo, (a.tag - mo) / TAG, t)) : '') + (km ? ' · ' + km : '');
   }
   function vPlanen() {
     const a = ansicht, d = dienstzeiten({ kunde: a.kunde || '' });
@@ -1122,6 +1126,192 @@
       <div class="paar"><label>Pause von<input type="time" data-plan="p0" value="${esc(a.p[0][0])}"></label><label>bis<input type="time" data-plan="p1" value="${esc(a.p[0][1])}"></label></div>
       <p class="fehler" id="planfehler"></p><p class="leise" id="planinfo">${planinfo()}</p></div>
       <button class="haupt" data-akt="planspeichern">Dienst planen</button>`;
+  }
+  /* ---------- Dienstwagen: Kilometer (50/50-Regel) ---------- */
+  // daten.km: tacho [{ t, km }] (der früheste Stand ist die Übernahme), strecken [{ id, name, km (hin und zurück), vorl, adr, namen (weitere Namen) }],
+  // abw { 'Tag|name' oder 'Tag': km } (abweichende km eines Dienstes), fahrten [{ t, name }] (Dienste aus der Zeit vor der App, nur für die km),
+  // heim (eigene Adresse, nur für „Strecke ausrechnen“). Alles bleibt auf diesem Gerät und ist in der Sicherung.
+  // Arbeits-km = jeder Tag bis heute mit Stunden im Zettel × Strecke des Unternehmens. Privat-km = Tacho seit Übernahme minus Arbeits-km, höchstens so viel wie Arbeits-km.
+  const nk = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
+  const kmText = (x, n = 1) => (+x || 0).toLocaleString('de-DE', { minimumFractionDigits: n, maximumFractionDigits: n });
+  const tachoText = x => x.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+  const kmZahl = t => { let s = String(t ?? '').trim().replace(/\s|km/gi, ''); if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, ''); return /^\d{1,7}([.,]\d{1,2})?$/.test(s) ? +s.replace(',', '.') : null; };
+  const kmAn = () => daten.km.tacho.length > 0;
+  const tachoListe = () => [...daten.km.tacho].sort((a, b) => a.t - b.t);
+  const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  // Strecke zu einem Unternehmen: gleicher Name (auch mit Einsatzort dahinter), sonst ein eindeutiger Teil des Namens
+  function streckeZu(name, ort = '') {
+    const n = nk(name), n2 = nk(name + ' ' + ort), l = daten.km.strecken; if (!n) return null;
+    const namen = s => [s.name, ...s.namen].map(nk).filter(Boolean);
+    const genau = l.find(s => namen(s).some(x => x === n || x === n2)); if (genau) return genau;
+    const teils = l.filter(s => namen(s).some(x => x.length >= 4 && (n.length >= 4 && (x.includes(n) || n.includes(x)) || n2.includes(x))));
+    return teils.length === 1 ? teils[0] : null;
+  }
+  const kmAbw = (t, name, allein) => { const a = daten.km.abw, k = t + '|' + nk(name); return Number.isFinite(a[k]) ? a[k] : allein && Number.isFinite(a[t]) ? a[t] : undefined; };
+  // Alle gefahrenen Dienste seit der Übernahme bis heute: aus den Zetteln (Tage mit Stunden), dazu Startdaten für Tage ohne Zettel
+  function kmFahrten() {
+    const l = tachoListe(); if (!l.length) return [];
+    const seit = l[0].t, h = heute(), m = new Map();
+    for (const z of daten.zettel) z.tage.forEach((x, i) => {
+      const t = z.mo + i * TAG, name = z.kunde.trim() || 'Ohne Namen'; if (!x || t < seit || t > h || !rechne(x).min) return;
+      const k = t + '|' + nk(name); if (!m.has(k)) m.set(k, { t, name, ort: z.ort.trim(), k });
+    });
+    const belegt = new Set([...m.values()].map(f => f.t));
+    for (const f of daten.km.fahrten) { const k = f.t + '|' + nk(f.name); if (f.t >= seit && f.t <= h && !belegt.has(f.t) && !m.has(k)) m.set(k, { t: f.t, name: f.name, ort: '', k, alt: true }); }
+    const zahl1 = new Map(); for (const f of m.values()) zahl1.set(f.t, (zahl1.get(f.t) || 0) + 1);
+    return [...m.values()].map(f => { const s = streckeZu(f.name, f.ort), a = kmAbw(f.t, f.name, zahl1.get(f.t) === 1); return { ...f, s, anders: a !== undefined, km: a !== undefined ? a : s && Number.isFinite(s.km) ? s.km : null }; }).sort((a, b) => a.t - b.t || a.name.localeCompare(b.name));
+  }
+  // Tachostand am Ende eines Tages; zwischen zwei Ständen gleichmäßig geschätzt. Der erste Stand gilt ab Beginn seines Tages.
+  function tachoAm(t) {
+    const l = tachoListe().map((e, i) => ({ t: i ? e.t : e.t - TAG, km: e.km }));
+    if (!l.length || t < l[0].t || t > l[l.length - 1].t) return null;
+    const i = l.findIndex(e => e.t >= t), b = l[i]; if (b.t === t) return { km: b.km, genau: true };
+    const a = l[i - 1]; return { km: a.km + (b.km - a.km) * (t - a.t) / (b.t - a.t), genau: false };
+  }
+  const ampel = p => p === null ? '' : p >= 52 ? 'gruen' : p >= 50 ? 'gelb' : 'rot';
+  const AMPEL = { gruen: 'Alles im grünen Bereich.', gelb: 'Knapp. Fahr privat etwas weniger.', rot: 'Mehr privat gefahren als erlaubt.' };
+  function kmStand() {
+    const l = tachoListe(); if (!l.length) return null;
+    const a = l[0], z = l[l.length - 1], f = kmFahrten(), h = heute(), plus = x => x.reduce((s, e) => s + (e.km || 0), 0);
+    const gefahren = z.km - a.km, arbeit = plus(f.filter(e => e.t <= z.t)), anteil = gefahren > 0 ? arbeit / gefahren * 100 : null;
+    const d = new Date(h), ende = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0), danach = plus(f.filter(e => e.t > z.t)), schon = new Set(f.map(e => e.t + '|' + nk(e.name)));
+    const plan = daten.geplant.filter(g => g.t >= h && g.t <= ende && !schon.has(g.t + '|' + nk(g.kunde))).map(g => { const s = streckeZu(g.kunde, g.ort); return { g, km: s && Number.isFinite(s.km) ? s.km : null }; });
+    const plankm = plus(plan), arbeitEnde = arbeit + danach + plankm, start = Math.max(z.t + TAG, h), tage = Math.max(0, (ende - start) / TAG + 1), rest = 2 * arbeit + danach + plankm - gefahren;
+    return { a, z, l, f, gefahren, arbeit, privat: gefahren - arbeit, anteil, farbe: ampel(anteil), ende, danach, plan, plankm, arbeitEnde, maxTacho: a.km + 2 * arbeitEnde, rest, tage, proTag: tage ? rest / tage : null, fehlt: f.filter(e => e.km === null), alt: h - z.t >= 7 * TAG };
+  }
+  // Monate seit der Übernahme bis zum letzten Tachostand; Monatsgrenzen ohne eigenen Stand sind geschätzt
+  function kmMonate(s) {
+    const l = [], d = new Date(s.a.t); let j = d.getUTCFullYear(), m = d.getUTCMonth();
+    while (Date.UTC(j, m, 1) <= s.z.t) {
+      const von = Math.max(Date.UTC(j, m, 1) - TAG, s.a.t - TAG), bis = Math.min(Date.UTC(j, m + 1, 0), s.z.t), a = tachoAm(von), b = tachoAm(bis);
+      const arbeit = s.f.filter(e => e.t > von && e.t <= bis).reduce((x, e) => x + (e.km || 0), 0), gef = b.km - a.km;
+      l.push({ j, m, bis, voll: bis === Date.UTC(j, m + 1, 0), arbeit, gef, privat: gef - arbeit, anteil: gef > 0 ? arbeit / gef * 100 : null, genau: a.genau && b.genau });
+      if (++m > 11) { m = 0; j++; }
+    }
+    return l;
+  }
+  // Kleiner Hinweis an einem Dienst: „+ 41,2 km“
+  function kmMarke(t, name, ort) {
+    if (!kmAn() || t < tachoListe()[0].t || !name.trim()) return '';
+    const s = streckeZu(name, ort), a = kmAbw(t, name, true), km = a !== undefined ? a : s && s.km;
+    return Number.isFinite(km) ? `+ ${kmText(km)} km` : 'Strecke fehlt';
+  }
+  const ampelpunkt = f => `<i class="ampelpunkt ${f}" aria-hidden="true"></i>`;
+  const prozent = p => p === null ? '–' : kmText(p) + ' %';
+  // Zeile oben in der aktuellen Woche
+  function kmWochenzeile() {
+    const s = kmStand(); if (!s || s.anteil === null) return '';
+    return `<button class="konto kmzeile" data-akt="kilometer">${ampelpunkt(s.farbe)}<span>Dienstwagen: ${prozent(s.anteil)} Arbeit${s.tage ? ` · privat noch ${kmText(Math.max(0, s.rest), 0)} km bis ${kurz(s.ende)}` : ''}</span></button>`;
+  }
+  function kmHinweis() {
+    const s = kmStand(); if (!s) return '';
+    const namen = [...new Set([...s.fehlt.map(e => e.name), ...s.plan.filter(e => e.km === null).map(e => e.g.kunde)])];
+    return [s.alt ? `<div class="hinweis">Dein letzter Tachostand ist vom ${datum(s.z.t)}. Trag den aktuellen ein, dann stimmt die Rechnung.<span class="wahlzeile"><button class="link stark" data-akt="kilometer">Tachostand eintragen</button></span></div>` : '',
+      namen.length ? `<div class="hinweis">Für ${namen.map(esc).join(', ')} fehlt noch die Strecke. Ohne sie zählen diese Dienste 0 km.<span class="wahlzeile"><button class="link stark" data-akt="kilometer">Strecke eintragen</button></span></div>` : ''].join('');
+  }
+  function kmMonatZeile(j, m) {
+    const s = kmStand(); if (!s) return '';
+    const x = kmMonate(s).find(e => e.j === j && e.m === m), arbeit = s.f.filter(e => { const d = new Date(e.t); return d.getUTCFullYear() === j && d.getUTCMonth() === m; }).reduce((a, e) => a + (e.km || 0), 0);
+    if (!x && !arbeit) return '';
+    return `<h2>Dienstwagen</h2><div class="karten"><button class="zeile" data-akt="kilometer"><span class="bildchen">${bild(ZEICHEN.auto)}</span><span class="mitte"><b>${kmText(arbeit)} km für die Arbeit</b><span class="leise">${x && x.anteil !== null ? `Privat ${kmText(x.privat)} km, ${prozent(x.anteil)} Arbeit${x.voll ? '' : ` (bis ${kurz(x.bis)})`}${x.genau ? '' : ', geschätzt'}` : 'Für Privat fehlt noch ein Tachostand'}</span></span>${RECHTS}</button></div>`;
+  }
+  // Strecke mit OpenStreetMap, nur auf Knopfdruck: Adressen über Nominatim (höchstens 1 Anfrage pro Sekunde), Weg über den Routenplaner von FOSSGIS (OSRM, schnellster Weg)
+  async function route(von, nach) {
+    const zeit = () => window.AbortSignal && AbortSignal.timeout ? { signal: AbortSignal.timeout(20000) } : {};
+    // Erst Nominatim, klappt das nicht (gesperrt, keine Verbindung), Photon (komoot, ebenfalls OpenStreetMap)
+    const nominatim = async q => { const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=de&accept-language=de&q=' + encodeURIComponent(q), zeit()); if (!r.ok) throw new Error('netz'); const j = await r.json(); if (!Array.isArray(j)) throw new Error('netz'); return j[0] ? [+j[0].lon, +j[0].lat] : null; };
+    const photon = async q => { const r = await fetch('https://photon.komoot.io/api/?limit=1&lang=de&q=' + encodeURIComponent(q), zeit()); if (!r.ok) throw new Error('netz'); const j = await r.json(), p = j.features && j.features[0]; return p && p.properties && p.properties.countrycode === 'DE' ? p.geometry.coordinates : null; };
+    const suche = async q => {
+      let p; try { p = await nominatim(q); } catch (e) { p = await photon(q); }
+      if (!p) throw Object.assign(new Error('adresse'), { wo: q });
+      return p[0].toFixed(6) + ',' + p[1].toFixed(6);
+    };
+    const a = await suche(von); await new Promise(r => setTimeout(r, 1100)); const b = await suche(nach);
+    const weg = async (x, y) => { const r = await fetch(`https://routing.openstreetmap.de/routed-car/route/v1/driving/${x};${y}?overview=false&alternatives=false&steps=false`, zeit()), j = await r.json(); if (j.code !== 'Ok' || !j.routes || !j.routes[0]) throw new Error('netz'); return j.routes[0].distance / 1000; };
+    return { hin: await weg(a, b), zurueck: await weg(b, a) };
+  }
+  const ISO = t => new Date(t).toISOString().slice(0, 10);
+  function vKilometer() {
+    const a = ansicht, s = kmStand(), k = daten.km;
+    const kopf = `${zurueck()}${titel('Dienstwagen', 'Du darfst privat höchstens so viel fahren wie für die Arbeit. Arbeit ist der Weg von zu Hause zum Einsatz und zurück. Die App zählt jeden Tag, an dem im Stundenzettel Stunden stehen, mit der Strecke des Unternehmens. Urlaub, Krank, Frei und Abgelehnt zählen 0 km. Geplante Dienste zählen erst, wenn sie stattgefunden haben, vorher nur in der Vorschau. Privat ist alles, was der Tacho mehr anzeigt. Das ist kein Fahrtenbuch für das Finanzamt.', 'h1')}`;
+    const eingabe = `<div class="karten feld"><div class="paar"><label>Tag<input type="date" data-tacho="t" value="${ISO(a.tt)}" max="${ISO(heute())}"></label><label>Tachostand<input type="text" inputmode="decimal" data-tacho="km" value="${esc(a.tk)}" autocomplete="off" placeholder="${s ? tachoText(s.z.km) : 'km'}"></label></div><p class="fehler" id="tachofehler"></p><button class="haupt" data-akt="tachospeichern">${s ? 'Tachostand speichern' : 'Als Übernahme speichern'}</button></div>`;
+    const laden = '<button class="neben" data-akt="einlesen">Kilometer-Datei laden</button>';
+    if (!s) return kopf + `<p class="leise">Trag zuerst den Tachostand ein, mit dem du den Wagen bekommen hast, und den Tag. Ab diesem Tag zählt die App.</p>${eingabe}<h2>Oder Startdaten laden</h2><p class="leise">Aus einer Kilometer-Datei übernimmt die App Tachostände, Strecken und frühere Dienste. Es wird nur ergänzt, nichts gelöscht.</p>${laden}`;
+    const monate = kmMonate(s).reverse(), offen = new Set(s.fehlt.map(e => e.name)), zaehl = st => s.f.filter(e => e.s === st).length;
+    const fahrtzeile = e => `<div class="zeile kmfahrt"><span class="mitte"><b>${tagkurz(e.t)}</b><span class="leise">${esc(e.name)}${e.alt ? ' (Startdaten)' : ''}${e.anders ? ' · abweichend' : ''}</span></span><input type="text" inputmode="decimal" class="${e.anders ? 'anders' : ''}" data-kmabw="${esc(e.k)}" value="${e.km === null ? '' : kmText(e.km)}" placeholder="fehlt" aria-label="Kilometer am ${tagkurz(e.t)}, ${esc(e.name)}" autocomplete="off"></div>`;
+    const proMonat = new Map(); for (const e of [...s.f].reverse()) { const d = new Date(e.t), key = d.getUTCFullYear() + '-' + d.getUTCMonth(); if (!proMonat.has(key)) proMonat.set(key, []); proMonat.get(key).push(e); }
+    const jetzt = new Date(heute()), diesmal = jetzt.getUTCFullYear() + '-' + jetzt.getUTCMonth();
+    return kopf + `<section class="papier stand kmkopf"><span>Stand am ${datum(s.z.t)}</span><b>${tachoText(s.z.km)} km</b></section>
+      ${s.anteil === null ? '<p class="leise">Sobald du einen zweiten Tachostand einträgst, rechnet die App Arbeit und Privat aus.</p>' : `<p class="ampel">${ampelpunkt(s.farbe)}<b>${prozent(s.anteil)} Arbeit</b><span>${AMPEL[s.farbe]}</span></p>
+      <div class="karten dreier"><span><i>Gefahren</i><b>${kmText(s.gefahren, 0)}</b></span><span><i>Arbeit ${prozent(s.anteil)}</i><b>${kmText(s.arbeit)}</b></span><span class="${s.privat > s.arbeit ? 'minus' : ''}"><i>Privat ${prozent(100 - s.anteil)}</i><b>${kmText(s.privat)}</b></span></div>`}
+      ${s.alt ? `<p class="pause">Dein letzter Tachostand ist vom ${datum(s.z.t)}. Trag den aktuellen ein.</p>` : ''}
+      ${offen.size ? `<h2>Strecke fehlt</h2><div class="karten">${[...offen].map(n => `<div class="zeile kmwahl"><span class="mitte"><b>${esc(n)}</b><span class="leise">${s.fehlt.filter(e => e.name === n).length} Dienste zählen noch 0 km</span>${k.strecken.length ? `<select data-kmname="${esc(n)}" aria-label="Gleiche Strecke wie"><option value="">Gleiche Strecke wie …</option>${k.strecken.map(x => `<option value="${x.id}">${esc(x.name)} (${kmText(x.km)} km)</option>`).join('')}</select>` : ''}</span><button class="link stark" data-akt="strecke" data-name="${esc(n)}">Neu</button></div>`).join('')}</div>` : ''}
+      <h2>Tachostand eintragen</h2>${eingabe}
+      ${s.tage ? `${titel(`Bis ${kurz(s.ende)}`, 'Vorschau bis Monatsende: Arbeit bis heute plus deine geplanten Dienste. Fällt ein Dienst aus, wird das Budget kleiner.')}<div class="karten">
+        ${posten('Arbeit bisher', s.danach ? `davon ${kmText(s.danach)} km seit dem letzten Tachostand` : '', kmText(s.arbeit + s.danach) + ' km')}
+        ${posten('Geplante Dienste', s.plan.length ? `${s.plan.length === 1 ? '1 Dienst' : s.plan.length + ' Dienste'}${s.plan.some(e => e.km === null) ? ', bei manchen fehlt die Strecke' : ''}` : 'Noch nichts geplant', '+ ' + kmText(s.plankm) + ' km')}
+        ${posten('Privat noch frei', s.rest < 0 ? `Du bist ${kmText(-s.rest)} km drüber` : s.proTag !== null ? `etwa ${kmText(s.proTag, 0)} km pro Tag` : '', `<span class="${s.rest < 0 ? 'kmrot' : ''}">${kmText(Math.max(0, s.rest), 0)} km</span>`)}
+        ${posten(`Höchster Tachostand am ${kurz(s.ende)}`, '', tachoText(Math.floor(s.maxTacho)))}</div>` : ''}
+      <div class="titel"><h2>Strecken<small>Von zu Hause hin und zurück</small></h2><button class="plusknopf zart" data-akt="strecke">${PLUS}Hinzufügen</button></div>
+      ${k.strecken.length ? `<div class="karten">${[...k.strecken].sort((x, y) => x.name.localeCompare(y.name, 'de')).map(x => `<button class="zeile" data-akt="strecke" data-id="${x.id}">${kuerzel(x.name)}<span class="mitte"><b>${esc(x.name)}</b><span class="leise">${zaehl(x) === 1 ? '1 Dienst' : zaehl(x) + ' Dienste'}${x.vorl ? ' · <span class="offen">vorläufig</span>' : ''}</span></span><span class="std">${kmText(x.km)} km</span>${RECHTS}</button>`).join('')}</div>` : '<p class="leise">Noch keine Strecke. Trag für jedes Unternehmen einmal ein, wie weit es hin und zurück ist.</p>'}
+      ${s.f.length ? `${titel('Fahrten', 'Jeder Tag mit Stunden im Stundenzettel. Bist du an einem Tag anders gefahren, zum Beispiel mit Umweg, ändere die Zahl. Leer machen nimmt wieder die normale Strecke.')}${[...proMonat].map(([key, l]) => { const d = new Date(l[0].t), name = 'km' + key; if (auf[name] === undefined) auf[name] = key === diesmal; return `<details class="karten klappe" data-auf="${name}"${auf[name] ? ' open' : ''}><summary class="zeile"><span class="mitte"><b>${MONATE[d.getUTCMonth()]} ${d.getUTCFullYear()}</b><span class="leise">${l.length === 1 ? '1 Fahrt' : l.length + ' Fahrten'}, ${kmText(l.reduce((x, e) => x + (e.km || 0), 0))} km</span></span>${RECHTS}</summary>${l.map(fahrtzeile).join('')}</details>`; }).join('')}` : ''}
+      ${monate.length && s.anteil !== null ? `${titel('Monate', 'Privat-km je Monat brauchen einen Tachostand am Monatsende. Fehlt er, schätzt die App ihn aus den Ständen davor und danach.')}<div class="karten">${monate.map(x => posten(`${MONATE[x.m]} ${x.j}${x.voll ? '' : ` bis ${kurz(x.bis)}`}`, `Arbeit ${kmText(x.arbeit)} km · Privat ${kmText(x.privat)} km${x.genau ? '' : ' · geschätzt'}`, `${ampelpunkt(ampel(x.anteil))}${prozent(x.anteil)}`)).join('')}</div>` : ''}
+      <h2>Tachostände</h2><div class="karten">${[...s.l].reverse().map((e, i, l) => `<div class="zeile"><span class="mitte"><b>${tachoText(e.km)} km</b><span class="leise">${datum(e.t)}${i === l.length - 1 ? ' · Übernahme' : ''}</span></span><button class="link rot" data-akt="tachoweg" data-t="${e.t}">Löschen</button></div>`).join('')}</div>
+      <h2>Startdaten</h2><p class="leise">Aus einer Kilometer-Datei übernimmt die App Tachostände, Strecken und frühere Dienste. Es wird nur ergänzt, nichts doppelt angelegt.</p>${laden}`;
+  }
+  function vStrecke() {
+    const a = ansicht;
+    return `<div class="kopf"><button class="zurueck" data-akt="kilometer">${LINKS}Zurück</button>${a.id ? '<button class="link rot" data-akt="streckeweg">Entfernen</button>' : ''}</div>
+      <h1>${a.id ? 'Strecke' : 'Neue Strecke'}</h1>
+      <div class="karten feld"><label>Unternehmen oder Einrichtung<input type="text" data-strecke="name" value="${esc(a.name)}" autocomplete="off"></label>
+      <label>Kilometer hin und zurück<input type="text" inputmode="decimal" data-strecke="kmw" value="${esc(a.kmw)}" placeholder="z. B. 41,2" autocomplete="off"></label>
+      ${a.vorl ? '<p class="pause">Noch vorläufig. Stimmt die Zahl? <button class="link" data-akt="streckeok">Bestätigen</button></p>' : ''}</div>
+      ${titel('Ausrechnen lassen', 'Dafür gehen beide Adressen einmal an OpenStreetMap, einen gemeinnützigen Kartendienst. Gespeichert werden sie nur hier auf dem Gerät. Wenn du magst, gib nur Straße und Ort ohne Hausnummer ein. Die App nimmt den schnellsten Weg. Fährst du anders, ändere die Zahl einfach.')}
+      <div class="karten feld"><label>Deine Adresse (Start)<input type="text" data-heim="1" value="${esc(daten.km.heim)}" placeholder="Straße, PLZ, Ort" autocomplete="off"></label>
+      <label>Adresse des Einsatzorts<input type="text" data-strecke="adr" value="${esc(a.adr)}" placeholder="Straße, PLZ, Ort" autocomplete="off"></label>
+      <button class="neben" data-akt="streckerechnen">Strecke ausrechnen lassen</button><p class="leise" id="routeinfo">${esc(a.info)}</p></div>
+      <p class="fehler" id="streckefehler"></p><button class="haupt" data-akt="streckespeichern">Speichern</button>`;
+  }
+  // Kilometer-Datei (app: 'stundenzettel-kilometer'): nur ergänzen, nichts ersetzen, nichts doppelt
+  async function kmEinlesen(j) {
+    const tag = s => typeof s === 'string' && /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s)) ? Date.parse(s) : null, txt = s => typeof s === 'string' ? s.trim().slice(0, 200) : '';
+    const liste = x => Array.isArray(x) ? x.slice(0, 2000) : [], km = x => Number.isFinite(x) && x >= 0 && x < 1e7 ? Math.round(x * 100) / 100 : null;
+    const tacho = liste(j.tacho).map(e => ({ t: tag(e && e.tag), km: km(e && e.km) })).filter(e => e.t !== null && e.km !== null);
+    const strecken = liste(j.strecken).map(s => ({ name: txt(s && s.name), km: km(s && s.km), vorl: !!s && s.vorlaeufig === true })).filter(s => s.name && s.km !== null);
+    const fahrten = liste(j.fahrten).map(f => ({ t: tag(f && f.tag), name: txt(f && f.name) })).filter(f => f.t !== null && f.name);
+    const abw = liste(j.abweichend).map(e => ({ t: tag(e && e.tag), km: km(e && e.km) })).filter(e => e.t !== null && e.km !== null);
+    const zeit = t => typeof t === 'string' && /^\d\d:\d\d$/.test(t) ? t : '';
+    const plan = liste(j.geplant).map(g => ({ t: tag(g && g.tag), name: txt(g && g.name), von: zeit(g && g.von), bis: zeit(g && g.bis) })).filter(g => g.t !== null && g.name && g.von && g.bis);
+    if (!tacho.length && !strecken.length && !fahrten.length) { melde('In dieser Datei sind keine Kilometer.'); return; }
+    const zahl = (n, eins, viele) => n === 1 ? '1 ' + eins : n + ' ' + viele;
+    if (!await frage('Kilometer-Datei laden?', `Darin: ${[zahl(tacho.length, 'Tachostand', 'Tachostände'), zahl(strecken.length, 'Strecke', 'Strecken'), zahl(fahrten.length, 'früherer Dienst', 'frühere Dienste'), plan.length && zahl(plan.length, 'geplanter Dienst', 'geplante Dienste')].filter(Boolean).join(', ')}. Es wird nur ergänzt. Was schon in der App steht, bleibt und wird nicht doppelt angelegt.`, 'Laden', 'Abbrechen')) return;
+    const k = daten.km, n = { tacho: 0, strecken: 0, fahrten: 0, plan: 0 };
+    for (const e of tacho) if (!k.tacho.some(x => x.t === e.t)) { k.tacho.push(e); n.tacho++; }
+    for (const s of strecken) if (!k.strecken.some(x => nk(x.name) === nk(s.name))) { k.strecken.push({ id: neueId(), name: s.name, km: s.km, vorl: s.vorl, adr: '', namen: [] }); n.strecken++; }
+    for (const f of fahrten) if (!k.fahrten.some(x => x.t === f.t && nk(x.name) === nk(f.name))) { k.fahrten.push(f); n.fahrten++; }
+    for (const e of abw) if (!Object.keys(k.abw).some(x => x.split('|')[0] === String(e.t))) k.abw[e.t] = e.km;
+    // Geplante Dienste unter dem Namen aus den Zetteln, wenn ein Unternehmen dieselbe Strecke hat; Pause aus einem gleichen Dienst
+    const firmen = unternehmen();
+    for (const g of plan) {
+      const s = streckeZu(g.name), f = s && firmen.find(x => streckeZu(x.name, [...x.orte][0] || '') === s), name = f ? f.name : g.name;
+      if (zettelMin(g.t) || daten.geplant.some(x => x.t === g.t && (nk(x.kunde) === nk(name) || s && streckeZu(x.kunde, x.ort) === s))) continue;
+      const d = dienstzeiten({ kunde: name }).find(e => e.von === g.von && e.bis === g.bis);
+      daten.geplant.push({ id: neueId(), t: g.t, kunde: name, ort: f ? [...f.orte][0] || '' : '', von: g.von, bis: g.bis, p: d ? d.p.map(p => [...p]) : [] }); n.plan++;
+    }
+    if (!speichern()) return;
+    ansicht = { art: 'kilometer', zurueck: ansicht.art === 'kilometer' ? ansicht.zurueck : { art: 'einrichten' }, tt: heute(), tk: '' }; zeige();
+    melde(!n.tacho && !n.strecken && !n.fahrten && !n.plan ? 'Nichts Neues: Alles aus der Datei steht schon in der App.' : `Geladen: ${[zahl(n.tacho, 'Tachostand', 'Tachostände'), zahl(n.strecken, 'Strecke', 'Strecken'), zahl(n.fahrten, 'Dienst', 'Dienste'), n.plan && zahl(n.plan, 'geplanter', 'geplante')].filter(Boolean).join(', ')}.`);
+  }
+  // Kilometer aus einer Sicherung streng prüfen
+  function kmPruefe(k) {
+    k = k && typeof k === 'object' ? k : {}; const tag = t => Number.isInteger(t) && t % TAG === 0, n = x => Number.isFinite(x) && x >= 0 && x < 1e7, txt = s => typeof s === 'string' ? s.slice(0, 200) : '', l = x => Array.isArray(x) ? x : [];
+    return {
+      tacho: l(k.tacho).filter(e => e && tag(e.t) && n(e.km)).slice(0, 2000).map(e => ({ t: e.t, km: e.km })).filter((e, i, a) => a.findIndex(x => x.t === e.t) === i),
+      strecken: l(k.strecken).filter(s => s && txt(s.name).trim() && n(s.km)).slice(0, 300).map((s, i) => ({ id: txt(s.id).slice(0, 30) || neueId() + i, name: txt(s.name).trim(), km: s.km, vorl: s.vorl === true, adr: txt(s.adr), namen: l(s.namen).filter(x => typeof x === 'string' && x.trim()).slice(0, 30).map(txt) })),
+      abw: Object.fromEntries(Object.entries(k.abw && typeof k.abw === 'object' ? k.abw : {}).filter(([x, v]) => /^\d+(\|.{0,200})?$/.test(x) && tag(+x.split('|')[0]) && n(v))),
+      fahrten: l(k.fahrten).filter(f => f && tag(f.t) && txt(f.name).trim()).slice(0, 5000).map(f => ({ t: f.t, name: txt(f.name).trim() })),
+      heim: txt(k.heim)
+    };
   }
   function vMitteilungen() {
     const geht = pushGeht() && (!istIOS || alsApp), aus = geht && Notification.permission === 'denied';
@@ -1147,6 +1337,7 @@
       <div class="karten">${v ? punktzeile('vorlage', 'blatt', 'LeViva-Vorlage', 'Ist geladen. Antippen, um sie zu wechseln.', punkt(true)) : ''}
       ${punktzeile('lohn', 'geld', 'Lohn und Arbeitszeit', [w && glatt(w * 60) + ' Std. pro Woche', satz && euro(satz)].filter(Boolean).join(', ') || 'Für Plusstunden und Lohnschätzung')}
       ${punktzeile('mitteilungen', 'haken', 'Mitteilungen', 'Jeden Montag: Sind noch Zettel offen?')}
+      ${punktzeile('kilometer', 'auto', 'Dienstwagen-Kilometer', (s => s && s.anteil !== null ? `${prozent(s.anteil)} Arbeit, Stand ${datum(s.z.t)}` : s ? 'Übernahme ist eingetragen' : 'Arbeit und Privat im Blick (50/50)')(kmStand()))}
       ${punktzeile('sicherung', 'schild', 'Sicherung', daten.gesichert ? 'Zuletzt am ' + datum(daten.gesichert) : 'Du hast noch keine Sicherung.')}</div>
       <div class="karten">${punktzeile('anleitung', 'buch', 'Anleitung', 'So funktioniert die App')}${punktzeile('updateSuchen', 'neu', 'Nach Update suchen', 'App-Version ' + APP_VERSION, '')}</div>
       <p class="leise">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teile oder sichere fertige PDFs deshalb gleich.</p>`;
@@ -1300,6 +1491,47 @@
       if (!await frage('Geplanten Dienst entfernen?', `${g.kunde}, ${tagkurz(g.t)}, ${g.von} – ${g.bis}. Er wird nicht in den Stundenzettel eingetragen.`, 'Entfernen', 'Abbrechen', 'gefahr')) return;
       daten.geplant = daten.geplant.filter(x => x !== g); speichern(); zeige(false); melde('Geplanter Dienst entfernt.');
     },
+    kilometer() { if (ansicht.art === 'strecke') { ansicht = ansicht.km; return zeige(); } ansicht = { art: 'kilometer', zurueck: ansicht.art === 'kilometer' ? ansicht.zurueck : ansicht, tt: heute(), tk: '' }; zeige(); },
+    tachospeichern() {
+      const a = ansicht, km = kmZahl(a.tk), t = a.tt, l = tachoListe(), vor = l.filter(e => e.t < t).pop(), nach = l.find(e => e.t > t);
+      const f = km === null ? 'Bitte den Tachostand als Zahl eintragen, zum Beispiel 2250.' : t > heute() ? 'Dieser Tag liegt in der Zukunft.' : vor && km < vor.km ? `Das ist weniger als am ${datum(vor.t)} (${tachoText(vor.km)} km).` : nach && km > nach.km ? `Das ist mehr als am ${datum(nach.t)} (${tachoText(nach.km)} km).` : '';
+      if (f) { $('#tachofehler').textContent = f; wackle($('[data-tacho=km]')); return; }
+      daten.km.tacho = [...daten.km.tacho.filter(e => e.t !== t), { t, km }]; if (!speichern()) return;
+      a.tk = ''; a.tt = heute(); zeige(false); haken(); melde(l.length ? `Tachostand ${tachoText(km)} km gespeichert.` : 'Übernahme gespeichert. Ab diesem Tag zählt die App.');
+    },
+    async tachoweg(b) {
+      const t = +b.dataset.t, e = daten.km.tacho.find(x => x.t === t); if (!e) return;
+      if (!await frage('Tachostand löschen?', `${datum(t)}: ${tachoText(e.km)} km.${tachoListe()[0].t === t ? ' Das ist die Übernahme. Danach gilt der nächste Stand als Start.' : ''}`, 'Löschen', 'Abbrechen', 'gefahr')) return;
+      daten.km.tacho = daten.km.tacho.filter(x => x !== e); speichern(); zeige(false); melde('Tachostand gelöscht.');
+    },
+    strecke(b) {
+      const s = daten.km.strecken.find(x => x.id === b.dataset.id), name = s ? s.name : b.dataset.name || '';
+      ansicht = { art: 'strecke', km: ansicht.art === 'kilometer' ? ansicht : ansicht.km, id: s ? s.id : '', name, kmw: s && Number.isFinite(s.km) ? kmText(s.km) : '', adr: s && s.adr || (infoZu(name) || {}).adresse || '', vorl: !!(s && s.vorl), info: '' }; zeige();
+    },
+    streckespeichern() {
+      const a = ansicht, km = kmZahl(a.kmw), name = a.name.trim(), doppelt = daten.km.strecken.some(x => x.id !== a.id && nk(x.name) === nk(name));
+      const f = !name ? ['Bitte den Namen eintragen.', 'name'] : doppelt ? ['Diese Strecke gibt es schon.', 'name'] : km === null ? ['Bitte die Kilometer hin und zurück als Zahl eintragen, zum Beispiel 41,2.', 'kmw'] : null;
+      if (f) { $('#streckefehler').textContent = f[0]; wackle($(`[data-strecke=${f[1]}]`)); return; }
+      let s = daten.km.strecken.find(x => x.id === a.id); if (!s) daten.km.strecken.push(s = { id: neueId(), namen: [] });
+      Object.assign(s, { name, km, adr: a.adr.trim(), vorl: a.vorl }); if (!speichern()) return; ansicht = a.km; zeige(); melde('Strecke gespeichert.');
+    },
+    streckeok() { ansicht.vorl = false; const s = daten.km.strecken.find(x => x.id === ansicht.id); if (s) { s.vorl = false; speichern(); } zeige(false); melde('Strecke bestätigt.'); },
+    async streckeweg() {
+      const s = daten.km.strecken.find(x => x.id === ansicht.id); if (!s) return;
+      if (!await frage('Strecke entfernen?', `${s.name}, ${kmText(s.km)} km. Dienste bei diesem Unternehmen zählen dann 0 km, bis du eine neue Strecke einträgst.`, 'Entfernen', 'Abbrechen', 'gefahr')) return;
+      daten.km.strecken = daten.km.strecken.filter(x => x !== s); speichern(); ansicht = ansicht.km; zeige(); melde('Strecke entfernt.');
+    },
+    async streckerechnen() {
+      const a = ansicht, von = (daten.km.heim || '').trim(), nach = a.adr.trim(), info = t => { a.info = t; const e = $('#routeinfo'); if (e) e.textContent = t; };
+      if (!von || !nach) { $('#streckefehler').textContent = !von ? 'Bitte zuerst deine Adresse eintragen.' : 'Bitte die Adresse des Einsatzorts eintragen.'; wackle($(!von ? '[data-heim]' : '[data-strecke=adr]')); return; }
+      if (a.rechnet) return; a.rechnet = true; info('Wird ausgerechnet …');
+      try {
+        const r = await route(von, nach); if (ansicht !== a) return;
+        a.kmw = kmText(Math.round((r.hin + r.zurueck) * 10) / 10); a.vorl = false;
+        info(`Hin ${kmText(r.hin)} km, zurück ${kmText(r.zurueck)} km, zusammen ${a.kmw} km. Zum Übernehmen auf „Speichern“ tippen.`); zeige(false);
+      } catch (e) { info(e && e.message === 'adresse' ? `Nicht gefunden: „${e.wo}“. Versuch es mit Straße, PLZ und Ort.` : 'Das hat nicht geklappt. Prüf das Internet und versuch es noch einmal.'); }
+      finally { a.rechnet = false; }
+    },
     async mitteilungen() {
       const abo = pushGeht() ? await Promise.race([pushAbo(), new Promise(r => setTimeout(r, 3000))]).catch(() => null) : null;
       ansicht = { art: 'mitteilungen', abo: abo ? JSON.stringify(abo) : '', zurueck: ansicht.art === 'mitteilungen' ? ansicht.zurueck : ansicht }; zeige();
@@ -1381,6 +1613,7 @@
       for (const g of Object.keys(GRUND)) daten[g] = daten[g].filter(t => !m.drin(t));
       for (const t of Object.keys(daten.nachtrag)) if (m.drin(+t)) delete daten.nachtrag[t];
       daten.geplant = daten.geplant.filter(g => !m.drin(g.t));
+      daten.km.fahrten = daten.km.fahrten.filter(f => !m.drin(f.t)); for (const x of Object.keys(daten.km.abw)) if (m.drin(+x.split('|')[0])) delete daten.km.abw[x];
       delete daten.geprueft[m.k]; delete daten.ausgezahlt[m.k];
       speichern(); zeige(); melde(name + ' ist gelöscht.');
     },
@@ -1485,6 +1718,16 @@
   });
   app.addEventListener('change', e => {
     if (e.target.dataset.plan === 'kunde') { zeige(false); return; }
+    if (e.target.dataset.kmabw !== undefined) { // abweichende km eines Dienstes; leer = normale Strecke
+      const f = e.target, key = f.dataset.kmabw, t = key.split('|')[0], v = f.value.trim(), km = kmZahl(v), fa = kmFahrten().find(x => x.k === key);
+      if (v && km === null) { melde('Bitte nur Zahlen eintragen, zum Beispiel 41,2.'); return; }
+      delete daten.km.abw[t]; if (km === null || fa && fa.s && fa.s.km === km) delete daten.km.abw[key]; else daten.km.abw[key] = km;
+      speichern(); zeige(false); melde(km === null || fa && fa.s && fa.s.km === km ? 'Normale Strecke für diesen Dienst.' : `${kmText(km)} km für diesen Dienst gespeichert.`); return;
+    }
+    if (e.target.dataset.kmname !== undefined) { // weiterer Name für eine Strecke
+      const s = daten.km.strecken.find(x => x.id === e.target.value), n = e.target.dataset.kmname; if (!s) return;
+      s.namen = [...s.namen.filter(x => nk(x) !== nk(n)), n]; speichern(); zeige(false); melde(`${n} fährt jetzt mit der Strecke von ${s.name}.`); return;
+    }
     const k = e.target.dataset.ausgezahlt; if (!k) return;
     const t = e.target.value.trim(), h = zahl(t);
     if (t && !h) { melde('Bitte nur Zahlen eintragen, zum Beispiel 20 oder 7,5.'); return; }
@@ -1498,6 +1741,9 @@
       const a = ansicht; if (d.plan === 'tag') { const v = Date.parse(f.value); if (Number.isFinite(v)) a.tag = v; } else if (d.plan === 'p0' || d.plan === 'p1') a.p[0][+d.plan[1]] = f.value; else a[d.plan] = f.value;
       $('#planinfo').textContent = planinfo(); $('#planfehler').textContent = ''; return;
     }
+    if (d.tacho) { if (d.tacho === 't') { const v = Date.parse(f.value); if (Number.isFinite(v)) ansicht.tt = v; } else ansicht.tk = f.value; $('#tachofehler').textContent = ''; return; }
+    if (d.strecke) { ansicht[d.strecke] = f.value; $('#streckefehler').textContent = ''; return; }
+    if (d.heim) { daten.km.heim = f.value; speichern(); return; }
     if (f.id === 'suche') { suche = f.value; $('#firmenliste').innerHTML = firmenliste(); return; }
     if (d.info) {
       let k = infoZu(ansicht.name); if (!k) daten.infos.push(k = { name: ansicht.name, person: '', tel: '', adresse: '', treff: '' });
