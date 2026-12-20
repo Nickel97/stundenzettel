@@ -1,0 +1,44 @@
+# Stößt jeden Montag um 9 Uhr (deutsche Zeit) die Mitteilung auf dem iPhone an.
+# Der Anstoß hat keinen Inhalt: Was offen ist, schaut die App selbst auf dem Gerät nach.
+# Geheim bei GitHub hinterlegt (Settings > Secrets): VAPID_PRIVAT (privater Schlüssel) und PUSH_ABO (Code aus der App, Einrichten > Mitteilungen).
+name: Montags-Mitteilung
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+    inputs:
+      pruefen:
+        description: 'Nur prüfen (Prüfsumme des privaten Schlüssels), nichts senden'
+        required: false
+        default: ''
+permissions: {}
+jobs:
+  senden:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mitteilung anstoßen
+        env:
+          PUSH_ABO: ${{ secrets.PUSH_ABO }}
+          VAPID_PRIVAT: ${{ secrets.VAPID_PRIVAT }}
+          VAPID_OEFFENTLICH: 'BCKQ-wJc3sed0HBJEM-aWEdFMjwDanI06x4gl53qiaiXaphOBmc60c-CvnjkfrhnZFuL2lF618_2bnwOThY40dY'
+          ZEITPLAN: ${{ github.event.schedule }}
+          PRUEFEN: ${{ github.event.inputs.pruefen }}
+        run: |
+          if [ -n "$PRUEFEN" ]; then
+            node -e "const h=require('crypto').createHash('sha256').update(process.env.VAPID_PRIVAT||'').digest('hex').slice(0,16);console.log(h===process.env.PRUEFEN?'Schlüssel stimmt':'Schlüssel stimmt NICHT');console.log('Code hinterlegt:',!!process.env.PUSH_ABO)"
+            exit 0
+          fi
+          npm install --no-save --silent web-push@3.6.7
+          node -e "
+          const wp = require('web-push');
+          const sommer = new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin', timeZoneName: 'short' }).includes('GMT+2');
+          const z = process.env.ZEITPLAN;
+          if (z && z !== (sommer ? '0 7 * * 1' : '0 8 * * 1')) { console.log('In Deutschland ist es gerade nicht 9 Uhr, nichts zu tun.'); process.exit(0); }
+          if (!process.env.PUSH_ABO || !process.env.VAPID_PRIVAT) { console.log('Noch kein Code hinterlegt.'); process.exit(0); }
+          wp.setVapidDetails('https://nickel97.github.io/stundenzettel/', process.env.VAPID_OEFFENTLICH, process.env.VAPID_PRIVAT);
+          let abos = JSON.parse(process.env.PUSH_ABO); if (!Array.isArray(abos)) abos = [abos];
+          Promise.all(abos.map((a, i) => wp.sendNotification(a, null, { TTL: 86400, urgency: 'high' })
+            .then(r => console.log('Gerät', i + 1, 'angestoßen:', r.statusCode))
+            .catch(e => { console.log('Gerät', i + 1, 'Fehler:', e.statusCode || e.message, e.statusCode === 410 || e.statusCode === 404 ? '(Code abgelaufen: in der App neu einschalten)' : ''); process.exitCode = 1; })));
+          "

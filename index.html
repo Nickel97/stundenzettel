@@ -260,11 +260,11 @@ td:last-child{font:700 calc(17*var(--p))/1.25 var(--din)}
 
 /* Eingaben */
 label{display:block;font-size:calc(14*var(--p));color:var(--leise)}
-input[type=text],input[type=tel],input[type=password],input[type=time],textarea{display:block;width:100%;min-width:0;height:52px;margin-top:5px;border:2px solid transparent;border-radius:14px;background:var(--feld);padding:0 14px;font-size:max(16px,calc(17*var(--p)));color:var(--text);-webkit-appearance:none;appearance:none}
+input[type=text],input[type=tel],input[type=password],input[type=time],input[type=date],textarea{display:block;width:100%;min-width:0;height:52px;margin-top:5px;border:2px solid transparent;border-radius:14px;background:var(--feld);padding:0 14px;font-size:max(16px,calc(17*var(--p)));color:var(--text);-webkit-appearance:none;appearance:none}
 textarea{height:auto!important;padding:12px 14px!important;resize:vertical}
 ::placeholder{color:var(--leise);opacity:.75}
 input:focus,textarea:focus{outline:0;box-shadow:none;border-color:var(--blau)}
-input[type=time]{text-align:center;font:700 20px/1 var(--din)}
+input[type=time],input[type=date]{text-align:center;font:700 20px/1 var(--din)}
 input::-webkit-date-and-time-value{text-align:center}
 .mitwert{position:relative;display:block}
 .mitwert input{font:700 20px/1 var(--din)!important;padding-right:46px!important}
@@ -294,6 +294,20 @@ input::-webkit-date-and-time-value{text-align:center}
 .tagkopf small{display:block;font-size:calc(14*var(--p));color:var(--leise)}
 .tagkopf small.grundmarke{display:inline-flex;align-items:center;gap:5px;margin-top:3px;padding:1px 8px 1px 6px;border-radius:9px;background:var(--hell);color:var(--blau);font-weight:600}
 .seitentitel{margin:0}
+.tagkopf small.zuschlag{display:block;color:var(--gruen);font-weight:650}.tagkopf small.zuschlag:empty{display:none}
+.feld .dienste{margin-top:14px}
+.planknoepfe{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:6px}
+.geplantzeile{opacity:.85;margin-top:4px}
+.spur i.geplant{opacity:.5;background-image:repeating-linear-gradient(45deg,transparent 0 4px,rgba(255,255,255,.45) 4px 8px)}
+.wochenbild b em{font-style:normal;opacity:.55}
+.pushcode{display:block;width:100%;height:110px;margin:10px 0 4px;padding:12px 14px;border:0;border-radius:14px;background:var(--feld);color:var(--text);font:calc(12*var(--p))/1.35 ui-monospace,Menlo,monospace;word-break:break-all;resize:none}
+.hinweis.erinnerung{margin-bottom:10px}
+.dienste>small{display:block;color:var(--leise);font-size:calc(14*var(--p));margin:0 0 8px}
+.dienste .chips{margin-bottom:12px}
+.dienste .chips button{padding:8px 12px;gap:8px;font-variant-numeric:tabular-nums}
+.dienste .chips button small{font-weight:500;color:var(--leise);font-size:calc(13*var(--p))}
+.dienste .chips button[aria-pressed="true"]{background:var(--blau);color:#fff}
+.dienste .chips button[aria-pressed="true"] small{color:rgba(255,255,255,.8)}
 .tagkopf small.grundmarke.belegt{background:#fff1c2;color:#7a5600;white-space:normal}
 .neben.monatweg{color:var(--rot);margin-top:22px}
 .dreier{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;padding:14px 6px;margin-bottom:14px;text-align:center}
