@@ -1,11 +1,11 @@
-# Stößt jeden Montag um 9 Uhr (deutsche Zeit) die Mitteilung auf dem iPhone an.
+# Stößt jeden Montag und am letzten Tag im Monat um 9 Uhr (deutsche Zeit) die Mitteilung auf dem iPhone an.
 # Der Anstoß hat keinen Inhalt: Was offen ist, schaut die App selbst auf dem Gerät nach.
 # Geheim bei GitHub hinterlegt (Settings > Secrets): VAPID_PRIVAT (privater Schlüssel) und PUSH_ABO (Code aus der App, Einrichten > Mitteilungen).
 name: Montags-Mitteilung
 on:
   schedule:
-    - cron: '0 7 * * 1'
-    - cron: '0 8 * * 1'
+    - cron: '0 7 * * *'
+    - cron: '0 8 * * *'
   workflow_dispatch:
     inputs:
       pruefen:
@@ -34,7 +34,9 @@ jobs:
           const wp = require('web-push');
           const sommer = new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin', timeZoneName: 'short' }).includes('GMT+2');
           const z = process.env.ZEITPLAN;
-          if (z && z !== (sommer ? '0 7 * * 1' : '0 8 * * 1')) { console.log('In Deutschland ist es gerade nicht 9 Uhr, nichts zu tun.'); process.exit(0); }
+          if (z && z !== (sommer ? '0 7 * * *' : '0 8 * * *')) { console.log('In Deutschland ist es gerade nicht 9 Uhr, nichts zu tun.'); process.exit(0); }
+          const tag = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' })), ende = new Date(tag.getTime() + 864e5).getDate() === 1;
+          if (z && tag.getDay() !== 1 && !ende) { console.log('Heute ist weder Montag noch Monatsende, nichts zu tun.'); process.exit(0); }
           if (!process.env.PUSH_ABO || !process.env.VAPID_PRIVAT) { console.log('Noch kein Code hinterlegt.'); process.exit(0); }
           wp.setVapidDetails('https://nickel97.github.io/stundenzettel/', process.env.VAPID_OEFFENTLICH, process.env.VAPID_PRIVAT);
           let abos = JSON.parse(process.env.PUSH_ABO); if (!Array.isArray(abos)) abos = [abos];
