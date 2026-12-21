@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 41; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 42; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -699,11 +699,12 @@
     const eingerichtet = vorlage() && daten.name && daten.sig, min = liste.reduce((s, z) => s + summe(z), 0) + nachWoche(woche);
     const plan = daten.geplant.filter(g => montag(g.t) === woche).sort((a, b) => a.t - b.t || a.von.localeCompare(b.von)), faellig = daten.geplant.filter(g => g.t < heute() && montag(g.t) !== woche).sort((a, b) => a.t - b.t);
     const planmin = plan.reduce((x, g) => x + rechne(planTag(g)).min, 0), s = soll(woche);
-    return `${woche === montag(heute()) ? grussZeile() : ''}<section class="tafel">${tafelkopf('KW ' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], woche === montag(heute()) ? '' : '<button class="zurheute" data-akt="jetzt">Heute</button>', ['woche', ISO(woche)])}
+    return `<section class="tafel">${tafelkopf('KW ' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], woche === montag(heute()) ? '' : '<button class="zurheute" data-akt="jetzt">Heute</button>', ['woche', ISO(woche)])}
       ${gross(min + freiWoche(woche))}${kacheln([zielKachel(liste), planmin ? kachel('Geplant', '+' + std(planmin), s ? `zusammen ${std(min + freiWoche(woche) + planmin)}` : '') : '', woche === montag(heute()) ? kmKachel() : '', fahrzeitKachel(woche, min + freiWoche(woche))])}
       ${wochenbild(liste)}
       ${aufstellung(min)}
       ${feste.length ? `<p class="festtag">${feste.map(t => `${bild(ZEICHEN.fest, 18)}${kurz(t)} ${feiertag(t)}`).join('<br>')}</p>` : ''}</section>
+      ${woche === montag(heute()) ? grussZeile() : ''}
       ${istIOS && !alsApp ? '<p class="hinweis">Lege die App zuerst auf den Home-Bildschirm: unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“ tippen. Richte sie erst danach ein, denn die Daten aus Safari werden nicht übernommen.</p>' : ''}
       ${zuErledigen(eingerichtet, faellig, alt)}      ${nachWoche(woche) ? `<div class="karten"><div class="zeile"><span class="bildchen">${bild(ZEICHEN.liste)}</span><span class="mitte"><b>Aus der Abrechnung übernommen</b><span class="leise">${ALLE7.filter(i => nachMin(woche + i * TAG)).map(i => `${TAGE[i].slice(0, 2)} ${std(nachMin(woche + i * TAG))}`).join(', ')} Std.</span></span><button class="link rot" data-akt="nachweg">Entfernen</button></div></div>` : ''}
       ${liste.length ? `<div class="titel"><h2>Stundenzettel<small>${zu === liste.length ? (zu === 1 ? 'Dein Zettel ist abgeschlossen' : `Alle ${zu} Zettel sind abgeschlossen`) : `${zu} von ${liste.length} abgeschlossen`}</small></h2><button class="plusknopf${fertig.length ? ' zart' : ''}" data-akt="neu">${PLUS}Neuer Zettel</button></div>${liste.map(wischkarte).join('')}`
@@ -2085,11 +2086,10 @@
   app.addEventListener('input', e => { if (e.target.id === 'zsuche') { ansicht.q = e.target.value; $('#treffer').innerHTML = treffer(ansicht.q); } });
   app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'zsuche') { e.preventDefault(); e.target.blur(); } });
 
-  // Begrüßung über der Woche, mit dem Dienst von heute; läuft er gerade, wächst ein Balken mit
+  // Karte „Heute“ unter der Wochen-Tafel, mit dem Dienst von heute; läuft er gerade, wächst ein Balken mit
   const uhrMin = s => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
   function grussInnen() {
-    const h = heute(), d = new Date(), nun = d.getHours() * 60 + d.getMinutes(), name = (daten.name || '').trim().split(/\s+/)[0];
-    const gruss = nun < 300 ? 'Gute Nacht' : nun < 660 ? 'Guten Morgen' : nun < 1050 ? 'Guten Tag' : nun < 1320 ? 'Guten Abend' : 'Gute Nacht';
+    const h = heute(), d = new Date(), nun = d.getHours() * 60 + d.getMinutes();
     const dienste = [], nimm = (t, ab, wo) => { const a = uhrMin(t.von), b = uhrMin(t.bis); if (a === null || b === null) return; dienste.push({ s: a + ab * 1440, e: b + (b <= a ? 1440 : 0) + ab * 1440, wo, von: t.von, bis: t.bis, heute: !ab }); };
     for (const [t0, ab] of [[h, 0], [h - TAG, -1]]) { const mo = montag(t0), i = (t0 - mo) / TAG; for (const z of daten.zettel) if (z.mo === mo && z.tage[i]) nimm(z.tage[i], ab, z.kunde.trim()); for (const g of daten.geplant) if (g.t === t0) nimm(g, ab, (g.kunde || '').trim()); }
     const jetzt = dienste.find(x => x.s <= nun && nun < x.e), heuteL = dienste.filter(x => x.heute).sort((a, b) => a.s - b.s), g = grundAm(h);
@@ -2097,9 +2097,9 @@
       : g ? `Heute: ${GRUND[g][0]}` : feiertag(h) ? `Heute ist ${feiertag(h)}.` : 'Für heute ist noch nichts eingetragen.';
     let live = '';
     if (jetzt) { const rest = jetzt.e - nun, p = Math.round((nun - jetzt.s) / (jetzt.e - jetzt.s) * 100); live = `<div class="livekarte"><div class="live"><span class="livepunkt" aria-hidden="true"></span><b>Läuft gerade${jetzt.wo ? ' bei ' + esc(jetzt.wo) : ''}</b><span>noch ${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, '0')} Std.</span></div><div class="livebalken" role="progressbar" aria-label="Dienst geschafft" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%"></i></div></div>`; }
-    return `<b>${gruss}${name ? ', ' + esc(name) : ''}</b><span>${text}</span>${live}`;
+    return `<span class="heutetext">${text}</span>${live}`;
   }
-  const grussZeile = () => `<div class="gruss" id="gruss">${grussInnen()}</div>`;
+  const grussZeile = () => `<section class="heutekarte" id="gruss">${grussInnen()}</section>`;
   setInterval(() => { const e = $('#gruss'); if (e && !document.hidden) e.innerHTML = grussInnen(); }, 30000);
 
   // Kopfleiste: Wird der große Titel weggescrollt, bleibt er klein oben stehen
