@@ -644,6 +644,24 @@ dialog.menue[open]{animation:hoch .32s cubic-bezier(.2,.9,.3,1)}
 /* Begrüßung und laufender Dienst */
 .heutekarte{background:var(--flaeche);border-radius:24px;padding:14px 18px;margin:0 0 18px;box-shadow:var(--schatten)}
 .heutetext{display:block;font-size:calc(16*var(--p));line-height:1.35}
+.heutenotiz{display:flex;gap:10px;width:100%;text-align:left;margin-top:12px;padding:12px 0 0;border-top:1px solid var(--linie);font-size:calc(15*var(--p));line-height:1.35}
+.heutenotiz svg{flex:none;color:var(--blau);margin-top:1px}
+.heutenotiz span{min-width:0;white-space:pre-line;overflow-wrap:anywhere}
+.heutenotiz b{display:block}
+.plan .notiztext{display:block;white-space:pre-line;overflow-wrap:anywhere;margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--feld);font-size:calc(14.5*var(--p));line-height:1.35}
+.fund{padding:14px 16px 6px}
+.fund+.fund{border-top:1px solid var(--linie)}
+.fundkopf{display:flex;align-items:flex-start;gap:12px;width:100%;text-align:left}
+.fundkopf .mitte{min-width:0;overflow-wrap:anywhere}
+.fundhaken{flex:none;width:28px;height:28px;border-radius:9px;border:2px solid var(--leise);display:grid;place-items:center;color:transparent}
+.fundkopf[aria-checked=true] .fundhaken{background:var(--blau);border-color:var(--blau);color:#fff}
+.fund .pause{margin:10px 0 0}
+.fund>.link{display:inline-block;margin:10px 0 10px 40px}
+.fundfelder{padding:12px 0 6px}
+.fundfelder label{margin-bottom:10px}
+.uebrig{margin:0;padding:0;list-style:none}
+.uebrig li{padding:12px 16px;overflow-wrap:anywhere;font-size:calc(15*var(--p))}
+.uebrig li+li{border-top:1px solid var(--linie)}
 .heutekarte .livekarte{margin-top:12px;padding:12px 0 0;background:none;box-shadow:none;border-radius:0;border-top:1px solid var(--linie)}
 .livekarte{margin-top:12px;background:var(--flaeche);border-radius:20px;padding:12px 14px 14px;box-shadow:var(--schatten)}
 .live{display:flex;align-items:center;gap:9px;font-size:calc(15*var(--p))}
@@ -742,6 +760,7 @@ html.blattoffen,html.blattoffen body{overflow:hidden}
 <script src="abrechnung.js"></script>
 <script src="tabelle.js"></script>
 <script src="lohnsteuer.js"></script>
+<script src="dienstplan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

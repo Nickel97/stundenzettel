@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 42; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 43; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -274,8 +274,30 @@
     }
     return true;
   }
+  // Prüfung vor dem Verschicken: Was sieht ungewöhnlich aus? Nur Fragen, nichts wird gesperrt.
+  function auffaellig(z) {
+    const l = [], name = nk(z.kunde), sonst = daten.zettel.filter(x => x !== z && nk(x.kunde) === name).flatMap(x => x.tage.filter(Boolean).map(t => rechne(t)).filter(r => !r.fehler && r.min).map(r => r.min)).sort((a, b) => a - b);
+    const mitte = sonst.length >= 3 ? sonst[Math.floor(sonst.length / 2)] : 0;
+    z.tage.forEach((t, i) => {
+      const tag = z.mo + i * TAG, g = grundAm(tag), w = `${TAGE[i]}, ${kurz(tag)}: `;
+      if (!t) { for (const x of daten.geplant) if (x.t === tag && nk(x.kunde) === name) l.push(`${w}Hier ist noch ein Dienst geplant (${x.von} – ${x.bis}), er steht aber nicht im Zettel.`); return; }
+      const r = rechne(t); if (r.fehler || !r.min) return;
+      if (tag > heute()) l.push(w + 'Der Tag liegt noch in der Zukunft.');
+      if (mitte && Math.abs(r.min - mitte) >= 120 && !sonst.some(m => Math.abs(m - r.min) <= 30)) l.push(`${w}Hier stehen ${std(r.min)} Std. Sonst arbeitest du bei ${z.kunde.trim()} meistens etwa ${std(mitte)} Std.`);
+      if (g) l.push(`${w}An dem Tag ist auch „${GRUND[g][0]}“ eingetragen.`);
+    });
+    return l;
+  }
+  const geprueftOk = new Map(), pruefSpur = z => JSON.stringify([z.kunde, z.tage]); // schon bestätigte Zettel, damit nicht zweimal gefragt wird
+  async function pruefeVorher(liste) {
+    const offen = liste.filter(z => !erledigt(z) && geprueftOk.get(z.id) !== pruefSpur(z)), l = offen.map(z => [z, auffaellig(z)]).filter(x => x[1].length); if (!l.length) return true;
+    const text = l.map(([z, h]) => (liste.length > 1 ? `${z.kunde.trim()}\n` : '') + h.join('\n\n')).join('\n\n');
+    if (!await frage('Stimmt das so?', text, 'Ja, stimmt', 'Noch einmal ansehen', 'sanft')) return false;
+    for (const [z] of l) geprueftOk.set(z.id, pruefSpur(z)); return true;
+  }
   async function teilen(liste) {
     if (!vorlage()) { ansicht = { art: 'einrichten' }; zeige(); melde('Bitte zuerst deine Vorlage laden.'); return; }
+    if (!await pruefeVorher(liste)) { if (liste.length === 1 && ansicht.art !== 'zettel') tu.oeffne({ dataset: { id: liste[0].id } }); return; }
     let dateien; const gedruckt = drucke();
     try { dateien = liste.map(alsDatei); } catch (e) { gedruckt(); melde(e.message); return; }
     const raus = await ausgeben(dateien); gedruckt(); if (!raus) return;
@@ -401,7 +423,7 @@
     farben = null;
     const vorher = oben === false ? [...app.querySelectorAll('#gesamt, [id^="std"]')].map(e => [e.id, e.textContent]) : [];
     if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
-    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
+    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, dienstplan: vDienstplan, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
     const tabs = ['woche', 'monat', 'firmen', 'einrichten'].includes(ansicht.art);
     const zi = ['woche', 'monat', 'firmen', 'einrichten'].indexOf(ansicht.art), zg = $('#tabs .zeiger');
     if (zi >= 0) { if ($('#tabs').hidden) zg.style.transition = 'none'; zg.style.transform = `translateX(${zi * 100}%)`; void zg.offsetWidth; zg.style.transition = ''; } // gleitet zum neuen Reiter
@@ -883,6 +905,8 @@
   }
   /* ---------- Unternehmen: Infos und Suche ---------- */
   const infoZu = name => daten.infos.find(k => k.name === name);
+  // Notiz zu einem Unternehmen, auch wenn der Name etwas anders geschrieben ist (Groß/klein, Leerzeichen)
+  const notizZu = name => { const n = nk(name), k = n && (infoZu(String(name).trim()) || daten.infos.find(x => nk(x.name) === n)); return k && (k.treff || '').trim() ? { name: k.name, text: k.treff.trim() } : null; };
   // Alle Unternehmen aus Zetteln, gemerkten Kunden und Infos, das zuletzt besuchte zuerst
   function unternehmen() {
     const m = new Map(), hol = n => { if (!m.has(n)) m.set(n, { name: n, orte: new Set(), zettel: [], min: 0, tage: new Set() }); return m.get(n); };
@@ -923,7 +947,7 @@
       ${titel('Infos', 'Steht nie auf dem Stundenzettel und bleibt auf diesem Gerät. Erst wenn du auf „Route mit Waze“ oder „Karten“ tippst, bekommt Waze oder Apple die Adresse.')}<div class="karten feld"><label>Adresse für die Route<input type="text" data-info="adresse" value="${esc(i.adresse)}" placeholder="Straße, Hausnummer, PLZ, Ort" autocomplete="off"></label>
       <label>Ansprechpartner<input type="text" data-info="person" value="${esc(i.person)}" autocomplete="off"></label>
       <label>Telefon<input type="tel" data-info="tel" value="${esc(i.tel)}" autocomplete="off"></label>
-      <label>Treffpunkt und Notizen<textarea data-info="treff" rows="3" maxlength="1000">${esc(i.treff)}</textarea></label></div>
+      <label>Treffpunkt und Notizen<textarea data-info="treff" rows="4" maxlength="1000" placeholder="Parkplatz, Eingang, Station, Umkleide …">${esc(i.treff)}</textarea></label><p class="leise">Die Notiz siehst du am Tag des Dienstes auf der Seite „Woche“ und bei geplanten Diensten. Bitte keine Türcodes und nichts über Patienten eintragen.</p></div>
       ${kmAn() ? `<p class="leise" id="firmenkm">${esc(firmenkm(f))}</p>` : ''}
       ${f.zettel.length ? `<h2>Alle Zettel</h2><div class="karten">${f.zettel.map(z => `<button class="zeile" data-akt="oeffne" data-id="${z.id}"><span class="kalender"><i>KW</i>${kw(z.mo).nr}</span><span class="mitte"><b>${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</b><span class="leise">${z.geteilt ? 'abgeschlossen' : z.abgegeben ? 'schon abgegeben' : `<span class="offen">${fehlt(z)}</span>`}</span></span><span class="std">${std(summe(z))}</span>${RECHTS}</button>`).join('')}</div>` : ''}`;
   }
@@ -1177,7 +1201,7 @@
   const planTag = g => ({ von: g.von, bis: g.bis, p: g.p, sonst: '' });
   function planKarte(g) {
     const r = rechne(planTag(g)), mo = montag(g.t), zs = zuschlagEuro(mo, (g.t - mo) / TAG, planTag(g));
-    return `<div class="zeile plan">${kuerzel(g.kunde)}<span class="mitte"><b>${esc(g.kunde)}</b><span class="leise">${tagkurz(g.t)}, ${g.von} – ${g.bis}, ${std(r.min)} Std.${zs ? ' · ' + zuschlagText(zs) : ''}${(m => m ? ' · ' + m : '')(kmMarke(g.t, g.kunde, g.ort))}</span><span class="planknoepfe">${g.t <= heute() ? `<button class="link stark" data-akt="planok" data-id="${g.id}">Hat stattgefunden</button>` : ''}<button class="link rot" data-akt="planweg" data-id="${g.id}">Entfernen</button></span></span></div>`;
+    return `<div class="zeile plan">${kuerzel(g.kunde)}<span class="mitte"><b>${esc(g.kunde)}</b><span class="leise">${tagkurz(g.t)}, ${g.von} – ${g.bis}, ${std(r.min)} Std.${zs ? ' · ' + zuschlagText(zs) : ''}${(m => m ? ' · ' + m : '')(kmMarke(g.t, g.kunde, g.ort))}</span>${(x => x ? `<span class="notiztext">${esc(x.text)}</span>` : '')(notizZu(g.kunde))}<span class="planknoepfe">${g.t <= heute() ? `<button class="link stark" data-akt="planok" data-id="${g.id}">Hat stattgefunden</button>` : ''}<button class="link rot" data-akt="planweg" data-id="${g.id}">Entfernen</button></span></span></div>`;
   }
   function planinfo() {
     const a = ansicht; if (!a.von || !a.bis) return ''; const t = planTag(a), r = rechne(t); if (r.fehler) return '';
@@ -1189,6 +1213,7 @@
     const a = ansicht, d = dienstzeiten({ kunde: a.kunde || '' });
     const bekannt = a.bekannt = [...daten.kunden, ...[...daten.zettel].sort((x, y) => y.mo - x.mo).map(z => ({ name: z.kunde.trim(), ort: z.ort.trim() }))].filter((k, i, l) => k.name && l.findIndex(x => x.name.toLowerCase() === k.name.toLowerCase()) === i).slice(0, 12);
     return `${zurueck()}${titel('Dienst planen', 'Geplante Dienste zählen noch nicht und kommen nicht auf den Stundenzettel. Ist der Tag da, tippst du auf „Hat stattgefunden“. Dann trägt die App den Dienst in den Stundenzettel der Woche ein.', 'h1')}
+      <button class="neben" data-akt="dienstplan">Aus einer Nachricht einlesen</button>
       <h2>Unternehmen</h2>${bekannt.length ? `<div class="chips">${bekannt.map((k, i) => `<button data-akt="plannimm" data-i="${i}">${kuerzel(k.name)}<span>${esc(k.name)}</span></button>`).join('')}</div>` : ''}
       <div class="karten feld"><label>Name des Kunden<input type="text" data-plan="kunde" value="${esc(a.kunde)}" autocomplete="off"></label><label>Einsatzort<input type="text" data-plan="ort" value="${esc(a.ort)}" autocomplete="off"></label></div>
       <h2>Wann?</h2><div class="karten feld"><label>Tag<input type="date" data-plan="tag" value="${new Date(a.tag).toISOString().slice(0, 10)}"></label>
@@ -1197,6 +1222,62 @@
       <div class="paar"><label>Pause von<input type="time" data-plan="p0" value="${esc(a.p[0][0])}"></label><label>bis<input type="time" data-plan="p1" value="${esc(a.p[0][1])}"></label></div>
       <p class="fehler" id="planfehler"></p><p class="leise" id="planinfo">${planinfo()}</p></div>
       <button class="haupt" data-akt="planspeichern">Dienst planen</button>`;
+  }
+  /* ---------- Dienstplan aus einer Nachricht einlesen (dienstplan.js) ---------- */
+  // ansicht: { text, l (gefundene Dienste, noch nicht gespeichert), rest (nicht verstandene Zeilen) }. Die Nachricht selbst wird nie gespeichert.
+  const dpTag = e => ({ von: e.von, bis: e.bis, p: e.p, sonst: '' });
+  const dpFehler = e => !e.firma.trim() ? 'Das Unternehmen fehlt.' : !e.von || !e.bis ? 'Die Uhrzeit fehlt.' : rechne(dpTag(e)).fehler || '';
+  // Steht der Dienst schon in der App?
+  function dpSchon(e) {
+    const n = nk(e.firma), mo = montag(e.t), i = (e.t - mo) / TAG;
+    if (daten.geplant.some(g => g.t === e.t && nk(g.kunde) === n && g.von === e.von && g.bis === e.bis)) return 'Dieser Dienst ist schon geplant.';
+    if (daten.zettel.some(z => z.mo === mo && z.tage[i] && nk(z.kunde) === n)) return 'Dieser Tag steht schon im Stundenzettel.';
+    return '';
+  }
+  function dpHinweise(e) {
+    const l = [...e.hinweise], schon = dpSchon(e); if (schon) return [schon];
+    if (e.t < heute()) l.push('Der Tag ist schon vorbei.');
+    const da = daten.geplant.filter(g => g.t === e.t); if (da.length) l.push('An dem Tag ist schon geplant: ' + da.map(g => g.von + ' – ' + g.bis + ' bei ' + g.kunde).join(', ') + '.');
+    if (e.neu) l.push('Dieses Unternehmen kennt die App noch nicht. Stimmt der Name?'); else if (e.unsicher) l.push('Der Name steht etwas anders in der Nachricht. Ist dieses Unternehmen gemeint?');
+    if (e.geraten) l.push('In der Nachricht steht keine Uhrzeit. Die Zeit ist von deinem häufigsten passenden Dienst dort.');
+    if (e.von && e.bis && !rechne(dpTag(e)).fehler) { if (e.pause && !e.p.length) l.push(e.pause + ' Minuten Pause stehen in der Nachricht. Trag ein, von wann bis wann.'); else if (pausenhinweis(dpTag(e))) l.push('Es ist noch keine passende Pause eingetragen.'); }
+    const g = grundAm(e.t); if (g) l.push('An dem Tag ist „' + GRUND[g][0] + '“ eingetragen.');
+    return l;
+  }
+  function dpLesen(text) {
+    const r = Dienstplan.lies(text, { heute: heute(), firmen: unternehmen().map(f => ({ name: f.name, orte: [...f.orte] })) });
+    for (const e of r.l) {
+      const d = dienstzeiten({ kunde: e.firma });
+      if (!e.von && !e.bis && e.art) { // nur „Frühdienst“: Zeit vom häufigsten passenden Dienst bei diesem Unternehmen
+        const passt = d.filter(x => { const v = min(x.von); return e.art === 'frueh' ? v >= 240 && v < 660 : e.art === 'spaet' ? v >= 660 && v < 1080 : v >= 1080 || v < 240; }).map(x => ({ x, n: daten.zettel.filter(z => nk(z.kunde) === nk(e.firma)).flatMap(z => z.tage).filter(t => t && t.von === x.von && t.bis === x.bis).length })).sort((a, b) => b.n - a.n)[0];
+        if (passt) { e.von = passt.x.von; e.bis = passt.x.bis; e.geraten = true; }
+      }
+      if (!e.p.length) { const x = d.find(x => x.von === e.von && x.bis === e.bis && (!e.pause || x.p.reduce((s, p) => s + (min(p[1]) - min(p[0]) + 1440) % 1440, 0) === e.pause)); if (x) e.p = x.p.map(p => [...p]); }
+      e.an = !dpSchon(e);
+    }
+    return r;
+  }
+  function dpKarte(e, i) {
+    const f = dpFehler(e), h = dpHinweise(e), auf = e.auf, r = rechne(dpTag(e));
+    return `<div class="fund"><button class="fundkopf" role="checkbox" aria-checked="${!!e.an}" data-akt="dpan" data-i="${i}"><span class="fundhaken" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></span><span class="mitte"><b>${esc(e.firma) || 'Unternehmen fehlt'}</b><span class="leise">${tagkurz(e.t)}, ${e.von || '?'} – ${e.bis || '?'}${!f ? ', ' + std(r.min) + ' Std.' : ''}</span></span></button>
+      ${f || h.length ? `<p class="pause">${[f, ...h].filter(Boolean).map(esc).join('\n')}</p>` : ''}
+      ${auf ? `<div class="fundfelder"><label>Unternehmen<input type="text" data-dp="firma" data-i="${i}" value="${esc(e.firma)}" list="dpfirmen" autocomplete="off"></label><label>Einsatzort<input type="text" data-dp="ort" data-i="${i}" value="${esc(e.ort)}" autocomplete="off"></label><label>Tag<input type="date" data-dp="t" data-i="${i}" value="${new Date(e.t).toISOString().slice(0, 10)}"></label>
+        <div class="paar"><label>Beginn<input type="time" data-dp="von" data-i="${i}" value="${e.von}"></label><label>Ende<input type="time" data-dp="bis" data-i="${i}" value="${e.bis}"></label></div>
+        <div class="paar"><label>Pause von<input type="time" data-dp="p0" data-i="${i}" value="${(e.p[0] || [''])[0]}"></label><label>bis<input type="time" data-dp="p1" data-i="${i}" value="${(e.p[0] || ['', ''])[1]}"></label></div></div>` : ''}
+      <button class="link" data-akt="dpauf" data-i="${i}">${auf ? 'Fertig' : 'Ändern'}</button></div>`;
+  }
+  function vDienstplan() {
+    const a = ansicht, titelzeile = titel('Dienstplan einlesen', 'Die App liest die Nachricht nur auf diesem Gerät und speichert sie nicht. Übernommen wird erst, wenn du unten auf den Knopf tippst.', 'h1');
+    if (!a.l) return `${zurueck()}${titelzeile}<p class="leise">Kopiere die Nachricht mit deinen Diensten und füge sie hier ein. Die App sucht Tag, Uhrzeit und Unternehmen heraus.</p>
+      <div class="karten feld"><label>Nachricht<textarea id="dptext" rows="9" maxlength="20000" placeholder="Zum Beispiel:&#10;Di 22.12. 06:00 – 14:00 Musterhaus">${esc(a.text || '')}</textarea></label></div><p class="fehler" id="dpfehler"></p>
+      ${navigator.clipboard && navigator.clipboard.readText ? '<button class="neben" data-akt="dpeinfuegen">Kopierte Nachricht einfügen</button>' : ''}<button class="haupt" data-akt="dplesen">Dienste suchen</button>`;
+    const n = a.l.filter(e => e.an).length;
+    return `<div class="kopf"><button class="zurueck" data-akt="dpzurueck">${LINKS}Nachricht</button></div>${titelzeile}
+      <p class="leise">${a.l.length === 1 ? '1 Dienst gefunden.' : a.l.length + ' Dienste gefunden.'} Bitte kurz mit der Nachricht vergleichen.</p>
+      <datalist id="dpfirmen">${unternehmen().map(f => `<option value="${esc(f.name)}"></option>`).join('')}</datalist>
+      <div class="karten">${a.l.map(dpKarte).join('')}</div>
+      ${a.rest.length ? `<div class="titel"><h2>Nicht übernommen<small>Diese Zeilen bitte selbst ansehen</small></h2></div><div class="karten"><ul class="uebrig">${a.rest.map(z => `<li>${esc(z)}</li>`).join('')}</ul></div>` : ''}
+      <button class="haupt" data-akt="dpspeichern"${n ? '' : ' disabled'}>${n === 1 ? '1 Dienst planen' : n + ' Dienste planen'}</button>`;
   }
   /* ---------- Dienstwagen: Kilometer (50/50-Regel) ---------- */
   // daten.km: tacho [{ t, km }] (der früheste Stand ist die Übernahme), strecken [{ id, name, km (hin und zurück), vorl, adr, namen (weitere Namen) }],
@@ -1708,6 +1789,28 @@
       zeige(false); blattAuf();
     },
     planen() { ansicht = { art: 'planen', zurueck: ansicht, tag: woche > heute() ? woche : heute() + TAG, kunde: '', ort: '', von: '', bis: '', p: [['', '']] }; zeige(); },
+    dienstplan() { ansicht = { art: 'dienstplan', zurueck: ansicht, text: '' }; zeige(); },
+    dpzurueck() { ansicht.l = null; zeige(); },
+    async dpeinfuegen() {
+      const a = ansicht; let t = ''; try { t = await navigator.clipboard.readText(); } catch (e) { }
+      if (ansicht !== a || a.l) return;
+      if (!t.trim()) { $('#dpfehler').textContent = 'Das hat nicht geklappt. Tippe lange in das Feld und wähle „Einsetzen“.'; return; }
+      a.text = t; tu.dplesen();
+    },
+    dplesen() {
+      const a = ansicht; if (!a.text.trim()) { $('#dpfehler').textContent = 'Bitte zuerst die Nachricht einfügen.'; wackle($('#dptext')); return; }
+      const r = dpLesen(a.text); if (!r.l.length) { zeige(false); $('#dpfehler').textContent = 'Darin habe ich keinen Dienst gefunden. Es müssen Tag und Uhrzeit in der Nachricht stehen.'; return; }
+      a.l = r.l; a.rest = r.rest; zeige();
+    },
+    dpan(b) { const e = ansicht.l[b.dataset.i]; e.an = !e.an; zeige(false); },
+    dpauf(b) { const e = ansicht.l[b.dataset.i]; e.auf = !e.auf; zeige(false); },
+    dpspeichern() {
+      const l = ansicht.l.filter(e => e.an), f = l.find(dpFehler); if (!l.length) return;
+      if (f) { f.auf = true; zeige(false); const k = app.querySelectorAll('.fund')[ansicht.l.indexOf(f)]; k.scrollIntoView({ block: 'center' }); wackle(k); melde(`${tagkurz(f.t)}: ${dpFehler(f)}`); return; }
+      const vorher = JSON.stringify(daten);
+      for (const e of l) { daten.geplant.push({ id: neueId(), t: e.t, kunde: e.firma.trim(), ort: e.ort.trim(), von: e.von, bis: e.bis, p: e.p.filter(p => p[0] && p[1]).map(p => [...p]) }); merkeKunde({ kunde: e.firma, ort: e.ort }); }
+      woche = montag(Math.min(...l.map(e => e.t))); speichern(); ansicht = { art: 'woche' }; zeige(); meldeRueck(l.length === 1 ? '1 Dienst geplant.' : l.length + ' Dienste geplant.', vorher);
+    },
     plannimm(b) { const k = (ansicht.bekannt || [])[b.dataset.i]; if (!k) return; ansicht.kunde = k.name; ansicht.ort = k.ort; zeige(false); },
     plandienst(b) { const e = dienstzeiten({ kunde: ansicht.kunde })[b.dataset.k]; if (!e) return; ansicht.von = e.von; ansicht.bis = e.bis; ansicht.p = e.p.length ? e.p.map(p => [...p]) : [['', '']]; zeige(false); },
     planspeichern() {
@@ -1819,8 +1922,9 @@
     ichraus() { zettel().sigM = null; speichern(); zeige(false); },
     async kunde() {
       const z = zettel(), p = problem(z); if (p) { zeigeProblem(z, p); return; }
-      const knapp = z.tage.flatMap((x, i) => !x ? [] : [pausenhinweis(x) && 'Zu wenig Pause eingetragen.', ...zeithinweise(z.mo + i * TAG, z)].filter(Boolean).map(h => `${TAGE[i]}: ${h}`));
+      const knapp = [...(geprueftOk.get(z.id) === pruefSpur(z) ? [] : auffaellig(z)), ...z.tage.flatMap((x, i) => !x ? [] : [pausenhinweis(x) && 'Zu wenig Pause eingetragen.', ...zeithinweise(z.mo + i * TAG, z)].filter(Boolean).map(h => `${TAGE[i]}: ${h}`))];
       if (knapp.length && !await frage('Bitte noch einmal ansehen', knapp.join('\n\n'), 'Trotzdem weiter', 'Zeiten prüfen', 'sanft')) return;
+      geprueftOk.set(z.id, pruefSpur(z));
       ansicht = { art: 'kunde', id: z.id }; zeige();
     },
     ich() { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); },
@@ -2027,8 +2131,8 @@
   // Runder Plus-Knopf unten rechts
   $('#plus').addEventListener('click', () => {
     let km = false; try { km = !!kmStand(); } catch (e) { }
-    menue('', [['neu', 'Neuer Stundenzettel', ZEICHEN.blatt], ['planen', 'Dienst planen', SYM.kal], ...(km ? [['kilometer', 'Tachostand eintragen', ZEICHEN.auto]] : []), ['suchen', 'Zettel suchen', ZEICHEN.lupe]], w => {
-      if (ansicht.art !== 'woche' && (w === 'neu' || w === 'planen')) woche = montag(heute());
+    menue('', [['neu', 'Neuer Stundenzettel', ZEICHEN.blatt], ['planen', 'Dienst planen', SYM.kal], ['dienstplan', 'Dienstplan einlesen', ZEICHEN.liste], ...(km ? [['kilometer', 'Tachostand eintragen', ZEICHEN.auto]] : []), ['suchen', 'Zettel suchen', ZEICHEN.lupe]], w => {
+      if (ansicht.art !== 'woche' && (w === 'neu' || w === 'planen' || w === 'dienstplan')) woche = montag(heute());
       tu[w]();
     });
   });
@@ -2097,7 +2201,8 @@
       : g ? `Heute: ${GRUND[g][0]}` : feiertag(h) ? `Heute ist ${feiertag(h)}.` : 'Für heute ist noch nichts eingetragen.';
     let live = '';
     if (jetzt) { const rest = jetzt.e - nun, p = Math.round((nun - jetzt.s) / (jetzt.e - jetzt.s) * 100); live = `<div class="livekarte"><div class="live"><span class="livepunkt" aria-hidden="true"></span><b>Läuft gerade${jetzt.wo ? ' bei ' + esc(jetzt.wo) : ''}</b><span>noch ${Math.floor(rest / 60)}:${String(rest % 60).padStart(2, '0')} Std.</span></div><div class="livebalken" role="progressbar" aria-label="Dienst geschafft" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p}%"></i></div></div>`; }
-    return `<span class="heutetext">${text}</span>${live}`;
+    const notizen = [...new Map(dienste.filter(x => x.e > nun && (x.heute || x === jetzt)).map(x => notizZu(x.wo)).filter(Boolean).map(x => [x.name, x])).values()].map(x => `<button class="heutenotiz" data-akt="firma" data-name="${esc(x.name)}">${bild(ZEICHEN.karte, 20)}<span><b>${esc(x.name)}</b>${esc(x.text)}</span></button>`).join('');
+    return `<span class="heutetext">${text}</span>${live}${notizen}`;
   }
   const grussZeile = () => `<section class="heutekarte" id="gruss">${grussInnen()}</section>`;
   setInterval(() => { const e = $('#gruss'); if (e && !document.hidden) e.innerHTML = grussInnen(); }, 30000);
@@ -2166,6 +2271,11 @@
     if (d.plan) {
       const a = ansicht; if (d.plan === 'tag') { const v = Date.parse(f.value); if (Number.isFinite(v)) a.tag = v; } else if (d.plan === 'p0' || d.plan === 'p1') a.p[0][+d.plan[1]] = f.value; else a[d.plan] = f.value;
       $('#planinfo').textContent = planinfo(); $('#planfehler').textContent = ''; return;
+    }
+    if (f.id === 'dptext') { ansicht.text = f.value; $('#dpfehler').textContent = ''; return; }
+    if (d.dp) {
+      const e = ansicht.l[d.i]; if (d.dp === 't') { const v = Date.parse(f.value); if (Number.isFinite(v)) e.t = v; } else if (d.dp[0] === 'p') { if (!e.p.length) e.p = [['', '']]; e.p[0][+d.dp[1]] = f.value; if (!e.p[0][0] && !e.p[0][1]) e.p.shift(); } else e[d.dp] = f.value;
+      if (d.dp === 'firma') e.neu = e.unsicher = false; if (d.dp === 'von' || d.dp === 'bis') e.geraten = false; if (d.dp === 't') e.hinweise = []; return;
     }
     if (d.tacho) { if (d.tacho === 't') { const v = Date.parse(f.value); if (Number.isFinite(v)) ansicht.tt = v; } else ansicht.tk = f.value; $('#tachofehler').textContent = ''; return; }
     if (d.strecke) { ansicht[d.strecke] = f.value; $('#streckefehler').textContent = ''; return; }
