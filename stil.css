@@ -1870,6 +1870,10 @@ html.gerollt .sz .kopf > * { opacity: 0; visibility: hidden; }
 .sz .nichtda .A-tage .wahl { padding: 6px 0; }
 .sz .nichtda .A-tage .wahl.anders { background: var(--mulde); color: var(--tinte); box-shadow: inset 0 0 0 2px var(--leise); }
 
+.sz .aufstellung .festknopf { background: var(--feld); padding: 6px 14px; } .sz .aufstellung .festweg { width: 44px; height: 44px; margin: 0 -8px 0 -6px; background: none; color: var(--leise); }
+.sz .aufstellung .festinfo { min-height: 0; padding: 2px 0 8px 32px; color: var(--leise); }
+.sz .aufstellung li:has(.festknopf) { min-height: 54px; }
+
 /* ---------- zettel ---------- */
 /* Kopf und Kunde */
 .sz .block { display: block; }
@@ -1981,6 +1985,10 @@ html.gerollt .sz .kopf > * { opacity: 0; visibility: hidden; }
 .sz .kundeauf .mitte, .sz .papierblatt h2, .sz .tagzeile .mitte { hyphens: auto; -webkit-hyphens: auto; }
 /* Offenes Fenster: Seite steht still, der klebende Kopf bleibt dabei an seinem Platz */
 html.blattoffen body.sz { overflow: clip; }
+
+.sz .routezeile + .routezeile { margin-top: 8px; } .sz .wazerund { background: var(--haupt); color: var(--auf-haupt); } .sz a.routezeile .klein { overflow-wrap: anywhere; }
+.sz .heute-waze { display: flex; width: 100%; margin-top: 12px; background: var(--u-rand); color: var(--platte); } .sz .streckewaze:not(:empty) { margin-top: 16px; }
+@media (prefers-color-scheme: dark) { .sz .heute-waze { color: var(--u-text); } }
 
 /* ---------- zz-bewegung ---------- */
 /* Bewegungen beim Öffnen einer Seite (nur #app.neu, also nie bei jedem Antippen) und beim Wechsel im Monat (.frisch).
