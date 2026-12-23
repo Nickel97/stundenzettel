@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 46; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 47; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -9,7 +9,7 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, z => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[z]));
 
   /* ---------- Speicher (nur auf diesem Gerät) ---------- */
-  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [], abgelehnt: [], ausgleich: [], frei: [], geprueft: {}, infos: [], nachtrag: {}, ausgezahlt: {}, geplant: [], km: { tacho: [], strecken: [], abw: {}, fahrten: [], heim: '' }, begruesst: false }; // geplant: Dienste im Voraus { id, t (Tag), kunde, ort, von, bis, p }, zählen erst nach „Hat stattgefunden“; // infos: je Unternehmen { name, person, tel, adresse, treff }; // ohne (kein Einsatz), urlaub, krank, abgelehnt (unbezahlt), ausgleich (frei für Wochenendarbeit), frei (einfach frei): freie Tage (ms); geprueft: '2026-11' → { am, konto (Stunden laut Abrechnung), anders (abweichende Tage) }; lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
+  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [], abgelehnt: [], ausgleich: [], frei: [], geprueft: {}, infos: [], nachtrag: {}, ausgezahlt: {}, geplant: [], km: { tacho: [], strecken: [], abw: {}, fahrten: [], heim: '' }, begruesst: false }; // geplant: Dienste im Voraus { id, t (Tag), kunde, ort, von, bis, p }, nur Vorschau, siehe offenePlaene; // infos: je Unternehmen { name, person, tel, adresse, treff }; // ohne (kein Einsatz), urlaub, krank, abgelehnt (unbezahlt), ausgleich (frei für Wochenendarbeit), frei (einfach frei): freie Tage (ms); geprueft: '2026-11' → { am, konto (Stunden laut Abrechnung), anders (abweichende Tage) }; lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
   try { daten = Object.assign(daten, JSON.parse(localStorage.getItem('sz.daten') || '{}')); } catch (e) { /* leer starten */ }
   daten.km = Object.assign({ tacho: [], strecken: [], abw: {}, fahrten: [], heim: '' }, daten.km); // Dienstwagen-Kilometer, siehe unten
   function speichern() {
@@ -283,7 +283,7 @@
     const mitte = sonst.length >= 3 ? sonst[Math.floor(sonst.length / 2)] : 0;
     z.tage.forEach((t, i) => {
       const tag = z.mo + i * TAG, g = grundAm(tag), w = `${TAGE[i]}, ${kurz(tag)}: `;
-      if (!t) { for (const x of daten.geplant) if (x.t === tag && nk(x.kunde) === name) l.push(`${w}Hier ist noch ein Dienst geplant (${x.von} – ${x.bis}), er steht aber nicht im Zettel.`); return; }
+      if (!t) { for (const x of daten.geplant) if (x.t === tag && nk(x.kunde) === name && !planErledigt(x)) l.push(`${w}Hier ist noch ein Dienst geplant (${x.von} – ${x.bis}), er steht aber nicht im Zettel.`); return; }
       const r = rechne(t); if (r.fehler || !r.min) return;
       if (tag > heute()) l.push(w + 'Der Tag liegt noch in der Zukunft.');
       if (mitte && Math.abs(r.min - mitte) >= 120 && !sonst.some(m => Math.abs(m - r.min) <= 30)) l.push(`${w}Hier stehen ${std(r.min)} Std. Sonst arbeitest du bei ${z.kunde.trim()} meistens etwa ${std(mitte)} Std.`);
@@ -441,6 +441,7 @@
     for (const [id, t] of vorher) { const e = document.getElementById(id); if (e && e.textContent !== t) (id === 'gesamt' ? huepf : rolle)(e); }
     neuLaden();
     if (ansicht.art === 'stift' || ansicht.art === 'ich') { $('#meldung').classList.remove('da'); starteStift(); }
+    { const blatt = app.querySelector(':scope > .blatt-unten'); document.body.style.setProperty('--feldhoehe', (blatt ? blatt.offsetTop + 32 : 300) + 'px'); } // Farbe hinter der Seite, siehe body.sz
     maleAlle(); bewege(); tastatur(); drehen(); kopfleiste(); passeBlatt();
   }
 
@@ -682,7 +683,7 @@
   function wochenbild(liste) {
     const tage = TAGE.map((n, i) => {
       const t = woche + i * TAG, s = liste.filter(z => z.tage[i]).map(z => [z, rechne(z.tage[i])]);
-      return { n, i, t, s, min: s.reduce((x, e) => x + e[1].min, 0) + nachMin(t), nach: nachMin(t), fest: feiertag(t), grund: grundAm(t), frei: freiMin(woche, i), g: daten.geplant.filter(x => x.t === t).map(x => ({ x, r: rechne(planTag(x)) })) };
+      return { n, i, t, s, min: s.reduce((x, e) => x + e[1].min, 0) + nachMin(t), nach: nachMin(t), fest: feiertag(t), grund: grundAm(t), frei: freiMin(woche, i), g: offenePlaene().filter(x => x.t === t).map(x => ({ x, r: rechne(planTag(x)) })) };
     });
     const r = tage.flatMap(d => [...d.s.map(e => e[1]), ...d.g.map(e => e.r)]).filter(e => e.von !== undefined), a = Math.min(360, ...r.map(e => Math.floor(e.von / 60) * 60)), b = Math.max(1320, ...r.map(e => Math.ceil(e.bis / 60) * 60));
     const lage = m => (m - a) / (b - a) * 100, schritt = b - a > 960 ? 360 : b - a > 720 ? 240 : 180, linien = [];
@@ -728,11 +729,10 @@
     return `<li class="aufgabe ${ton}">${akt ? `<button type="button" class="zeile" ${akt}>${innen}${sym('Weiter', 22)}</button>` : `<div class="karte"><div class="aufgabe-kopf">${innen}</div>${mehr}</div>`}</li>`;
   };
   const aufgabeWahl = (ja, jaText, nein, neinText) => `<div class="aufgabe-wahl"><button type="button" class="k k-weich" ${ja}>${jaText}</button><button type="button" class="k k-leer" ${nein}>${neinText}</button></div>`;
-  function zuErledigen(eingerichtet, faellig, alt) {
+  function zuErledigen(eingerichtet, alt) {
     const rot = x => x.startsWith('<li class="aufgabe rot"'), l = [
       eingerichtet ? '' : aufgabe('rot', 'Dringend', 'App einrichten', 'Vorlage, Name und Unterschrift fehlen noch.', 'data-akt="einrichten"'),
       ...alt.map(z => (alarm => aufgabe(alarm ? 'rot' : 'gelb', alarm ? 'Dringend' : 'Erledigt', `KW&nbsp;${kw(z.mo).nr} abschließen`, `${esc(z.kunde.trim()) || 'Ohne Namen'}, ${std(summe(z))}&nbsp;Std.`, `data-akt="oeffne" data-id="${z.id}"`))(heute() - z.mo > 14 * TAG)),
-      ...faellig.map(g => aufgabe('gelb', 'Hilfe', 'Hat der geplante Dienst stattgefunden?', `${tagkurz(g.t)}, ${g.von} – ${g.bis}, ${esc(g.kunde)}`, '', aufgabeWahl(`data-akt="planok" data-id="${g.id}"`, 'Ja, eintragen', `data-akt="planweg" data-id="${g.id}"`, 'Nein'))),
       ...(woche === montag(heute()) ? kmAufgaben() : []),
       eingerichtet && sicherungFaellig() ? aufgabe('gelb', 'Sichern', 'Sicherung machen', daten.gesichert ? `Letzte Sicherung ${datum(daten.gesichert)}` : 'Du hast noch keine. Geht das Handy kaputt, wären die Zettel weg.', '', aufgabeWahl('data-akt="sichern"', 'Jetzt sichern', 'data-akt="spaeter"', 'Später')) : ''
     ].filter(Boolean).sort((a, b) => rot(b) - rot(a));
@@ -807,7 +807,7 @@
     const w = kw(woche), jetzt = woche === montag(heute()), liste = daten.zettel.filter(z => z.mo === woche), fertig = liste.filter(bereit), zu = liste.filter(erledigt).length, feste = TAGE.flatMap((_, i) => feiertag(woche + i * TAG) ? [woche + i * TAG] : []);
     const alt = daten.zettel.filter(z => !erledigt(z) && z.mo < montag(heute()) && z.mo !== woche && (z.kunde.trim() || z.tage.some(Boolean))).sort((x, y) => x.mo - y.mo);
     const eingerichtet = vorlage() && daten.name && daten.sig, min = liste.reduce((s, z) => s + summe(z), 0) + nachWoche(woche);
-    const plan = daten.geplant.filter(g => montag(g.t) === woche).sort((a, b) => a.t - b.t || a.von.localeCompare(b.von)), faellig = daten.geplant.filter(g => g.t < heute() && montag(g.t) !== woche).sort((a, b) => a.t - b.t);
+    const plan = offenePlaene().filter(g => montag(g.t) === woche).sort((a, b) => a.t - b.t || a.von.localeCompare(b.von));
     const planmin = plan.reduce((x, g) => x + rechne(planTag(g)).min, 0), s = soll(woche), knopf = (akt, text) => `<button type="button" class="k k-weich k-klein" data-akt="${akt}">${sym('Plus', 22)}${text}</button>`;
     return `${kopfPfeile('KW&nbsp;' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], jetzt ? '' : '<button type="button" class="k" data-akt="jetzt">Heute</button>', ['woche', ISO(woche)])}
       <div class="oben-feld">${grosseZahl(std(min + freiWoche(woche)))}${kacheln([zielKachel(liste), planmin ? kachel(`<b class="stark zaehl">Geplant +${std(planmin)}</b>`, s ? `zusammen ${std(min + freiWoche(woche) + planmin)}` : '') : '', jetzt ? kmKachel() : ''])}
@@ -815,12 +815,12 @@
       ${aufstellung(min, feste)}</div>
       <div class="blatt-unten woche">${jetzt ? grussZeile() : ''}
       ${istIOS && !alsApp ? hinweis('gelb', 'Info', 'Lege die App zuerst auf den Home-Bildschirm: unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“ tippen. Richte sie erst danach ein, denn die Daten aus Safari werden nicht übernommen.') : ''}
-      ${zuErledigen(eingerichtet, faellig, alt)}
+      ${zuErledigen(eingerichtet, alt)}
       ${nachWoche(woche) ? `<div class="zeile uebernommen"><span class="rund">${sym('Einlesen')}</span><span class="mitte"><span class="stark">Aus der Abrechnung übernommen</span><span class="klein leise">${ALLE7.filter(i => nachMin(woche + i * TAG)).map(i => `${TAGE[i].slice(0, 2)} ${std(nachMin(woche + i * TAG))}`).join(', ')}&nbsp;Std.</span></span><button type="button" class="k k-leer k-klein" data-akt="nachweg">Entfernen</button></div>` : ''}
       ${liste.length ? `${abschnitt('Stundenzettel', knopf('neu', 'Neuer Zettel'))}<p class="leise unterzeile">${zu} von ${liste.length} abgeschlossen</p>${liste.map(wischkarte).join('')}`
         : `<div class="wochenleer">${BILDER.zettel}<div><h2 class="kartentitel">Noch kein Stundenzettel in dieser Woche</h2><p class="leise">Lege für jedes Unternehmen einen eigenen an.</p></div></div><button type="button" class="k ${eingerichtet ? 'k-voll' : 'k-weich'} k-gross" data-akt="neu">${sym('Plus', 22)}Neuer Zettel</button>`}
       ${fertig.length ? `<button type="button" class="k k-voll k-gross alle" data-akt="alle">${sym('Verschicken', 22)}${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} verschicken</button>` : ''}
-      ${plan.length || woche + 7 * TAG > heute() ? `${abschnitt('Geplante Dienste', knopf('planen', 'Planen'))}<p class="leise unterzeile weit">${plan.length ? 'Zählen erst, wenn sie stattgefunden haben' : 'Noch nichts geplant. Mit geplanten Diensten siehst du vorher, ob die Woche voll wird.'}</p>${plan.length ? `<div class="stapel">${plan.map(planKarte).join('')}</div>` : ''}` : ''}
+      ${plan.length || woche + 7 * TAG > heute() ? `${abschnitt('Geplante Dienste', knopf('planen', 'Planen'))}<p class="leise unterzeile weit">${plan.length ? 'Nur Vorschau. Was zählt, trägst du selbst ein.' : 'Noch nichts geplant. Mit geplanten Diensten siehst du vorher, ob die Woche voll wird.'}</p>${plan.length ? `<div class="stapel">${plan.map(planKarte).join('')}</div>` : ''}` : ''}
       ${pruefliste()}${freieTage()}</div>`;
   }
   // Der Zettel als Blatt Papier: So sieht ihn auch der Kunde. Unterschriften werden nur gezeichnet, nicht zusätzlich gespeichert.
@@ -1207,7 +1207,7 @@
   function jahresraster(jahr, j) {
     if (!j.l.length) return '';
     const tag = new Map(); for (const e of j.l) tag.set(e.t, (tag.get(e.t) || 0) + e.r.min);
-    const plan = new Set(daten.geplant.map(g => g.t)), stufe = m => m < 300 ? 1 : m < 480 ? 2 : m < 600 ? 3 : 4, da = new Set();
+    const plan = new Set(offenePlaene().map(g => g.t)), stufe = m => m < 300 ? 1 : m < 480 ? 2 : m < 600 ? 3 : 4, da = new Set();
     const feld = (t, i) => {
       const m = tag.get(t), g = grundAm(t), art = m ? 's' + stufe(m) : feiertag(t) ? 'fest' : plan.has(t) ? 'plan' : g === 'urlaub' || g === 'krank' ? g : g ? 'grund' : '';
       if (art) da.add(art); if (t === heute()) da.add('heute');
@@ -1227,7 +1227,7 @@
     const monate = MONATE.map(() => new Map()), plan = MONATE.map(() => new Map()), namen = [];
     const dazu = (l, t, n, m) => { const x = l[new Date(t).getUTCMonth()]; x.set(n, (x.get(n) || 0) + m); };
     for (const e of j.l) dazu(monate, e.t, e.name, e.r.min);
-    for (const g of daten.geplant) { const m = rechne(planTag(g)).min; if (m && new Date(g.t).getUTCFullYear() === jahr) dazu(plan, g.t, g.kunde.trim() || 'Ohne Namen', m); }
+    for (const g of offenePlaene()) { const m = rechne(planTag(g)).min; if (m && new Date(g.t).getUTCFullYear() === jahr) dazu(plan, g.t, g.kunde.trim() || 'Ohne Namen', m); }
     const summe = x => [...x.values()].reduce((a, b) => a + b, 0), hoch = monate.map(summe), vor = plan.map(summe), max = Math.max(1, ...hoch.map((h, m) => h + vor[m]));
     for (const x of [...monate, ...plan]) for (const n of x.keys()) if (!namen.includes(n)) namen.push(n);
     const reihe = [...j.je.map(f => f.name), ...namen.filter(n => !j.je.some(f => f.name === n))], jetzt = new Date(heute()), leerjahr = !namen.length;
@@ -1315,7 +1315,7 @@
     for (const z of daten.zettel) z.tage.forEach((x, i) => { if (x) { const t = z.mo + i * TAG; je.set(t, [...(je.get(t) || []), z.kunde.trim() || 'Ohne Namen']); } });
     const felder = tage.map((e, k) => {
       const i = (e.t - montag(e.t)) / TAG, namen = [...new Set(je.get(e.t) || [])], g = grundAm(e.t), nach = !namen.length && nachMin(e.t), fest = feiertag(e.t), fehlt = erfasst && !e.da && e.t < heute() && i < 5 && !fest;
-      const plan = namen.length || nach ? [] : daten.geplant.filter(p => p.t === e.t), pn = [...new Set(plan.map(p => p.kunde.trim() || 'Ohne Namen'))], pm = plan.reduce((x, p) => x + rechne(planTag(p)).min, 0), da = namen.length ? namen : pn;
+      const plan = namen.length || nach ? [] : offenePlaene().filter(p => p.t === e.t), pn = [...new Set(plan.map(p => p.kunde.trim() || 'Ohne Namen'))], pm = plan.reduce((x, p) => x + rechne(planTag(p)).min, 0), da = namen.length ? namen : pn;
       for (const n of da) farbig.set(n, (farbig.get(n) || 0) + e.min + pm); if (plan.length) zeigt.plan = true; if (nach) zeigt.nach = true;
       const art = namen.length > 1 ? 'G-drei G-zwei' : namen.length ? '' : nach ? 'G-ueber' : pn.length ? 'geplant' + (pn.length > 1 ? ' G-drei' : '') : fest ? 'feiertag' : fehlt ? 'fehlt' : i > 4 ? 'wochenende' : '';
       const zeichen = da.length ? kurzname(da[0]) : nach ? sym('Lohn', 16) : g && !festfrei(e.t) ? sym(monatSym[g], 16) : fest ? sym('Feiertag', 16) : fehlt ? sym('Ansehen', 16) : '';
@@ -1398,7 +1398,7 @@
     const tage = daten.zettel.reduce((x, z) => x + z.tage.filter((v, i) => v && drin(z.mo + i * TAG)).length, 0);
     const gruende = Object.keys(GRUND).reduce((x, g) => x + daten[g].filter(drin).length, 0), nach = Object.keys(daten.nachtrag).filter(t => drin(+t)).length;
     const leerzettel = daten.zettel.filter(z => !z.tage.some(Boolean) && drin(z.mo)).length;
-    const geplant = daten.geplant.filter(g => drin(g.t)).length;
+    const geplant = offenePlaene().filter(g => drin(g.t)).length;
     return { drin, k, tage, gruende, nach, leerzettel, geplant, leer: !tage && !gruende && !nach && !leerzettel && !geplant && !daten.geprueft[k] && !daten.ausgezahlt[k] };
   }
   function monatstage(jahr, monat) {
@@ -1530,10 +1530,21 @@
   }
 
   const planTag = g => ({ von: g.von, bis: g.bis, p: g.p, sonst: '' });
+  // Geplante Dienste sind nur eine Vorschau. Sobald der Nutzer den Tag selbst einträgt (gleiches Unternehmen oder sich überschneidende Zeit)
+  // oder der Tag vorbei ist, zeigt und zählt die App den geplanten nicht mehr. Gespeichert bleibt er: Wird der Eintrag gelöscht, ist er wieder da.
+  function planErledigt(g) {
+    const mo = montag(g.t), i = (g.t - mo) / TAG, r = rechne(planTag(g)), s = streckeZu(g.kunde, g.ort);
+    return daten.zettel.some(z => {
+      const t = z.mo === mo && z.tage[i]; if (!t) return false;
+      if (nk(z.kunde) === nk(g.kunde) || s && streckeZu(z.kunde, z.ort) === s) return true;
+      const e = rechne(t); return e.von !== undefined && r.von !== undefined && e.von < r.bis && r.von < e.bis;
+    });
+  }
+  const offenePlaene = () => daten.geplant.filter(g => g.t >= heute() && !planErledigt(g));
   function planKarte(g) {
     const r = rechne(planTag(g)), mo = montag(g.t), zs = zuschlagEuro(mo, (g.t - mo) / TAG, planTag(g));
     const notiz = notizZu(g.kunde), mehr = [zs ? zuschlagText(zs).replace(' €', '&nbsp;€') : '', kmMarke(g.t, g.kunde, g.ort)].filter(Boolean).join(' · ');
-    return `<article class="karte plankarte"><div class="plan-kopf">${kz(g.kunde, 56, 'geplant')}<div><h3 class="kartentitel zwischen"><span>${tagkurz(g.t).slice(0, 3)}${datum(g.t)}</span><span class="plan-std">${std(r.min)}&nbsp;Std.</span></h3><p class="name">${esc(g.kunde)}</p><p>${g.von} – ${g.bis}&nbsp;Uhr</p>${mehr ? `<p class="klein leise">${mehr}</p>` : ''}</div></div>${notiz ? `<p class="plan-notiz klein">${sym('Ort', 20)}<span>${esc(notiz.text)}</span></p>` : ''}<div class="plan-knoepfe">${g.t <= heute() ? `<button type="button" class="k k-weich" data-akt="planok" data-id="${g.id}">Hat stattgefunden</button>` : ''}<button type="button" class="k k-leer" data-akt="planweg" data-id="${g.id}">Entfernen</button></div></article>`;
+    return `<article class="karte plankarte"><div class="plan-kopf">${kz(g.kunde, 56, 'geplant')}<div><h3 class="kartentitel zwischen"><span>${tagkurz(g.t).slice(0, 3)}${datum(g.t)}</span><span class="plan-std">${std(r.min)}&nbsp;Std.</span></h3><p class="name">${esc(g.kunde)}</p><p>${g.von} – ${g.bis}&nbsp;Uhr</p>${mehr ? `<p class="klein leise">${mehr}</p>` : ''}</div></div>${notiz ? `<p class="plan-notiz klein">${sym('Ort', 20)}<span>${esc(notiz.text)}</span></p>` : ''}<div class="plan-knoepfe"><button type="button" class="k k-leer" data-akt="planweg" data-id="${g.id}">Entfernen</button></div></article>`;
   }
   function planinfo() {
     const a = ansicht; if (!a.von || !a.bis) return `<span class="leise">${(a.kunde || '').trim() ? 'Trag noch Beginn und Ende ein.' : 'Wähl ein Unternehmen und trag die Zeit ein.'}</span>`; const t = planTag(a), r = rechne(t); if (r.fehler) return '';
@@ -1560,7 +1571,7 @@
       ${d.length ? `<h2 class="kartentitel P-dienste U-text">Deine Dienste bei ${esc(a.kunde.trim())}</h2><div class="P-chips">${d.map((e, k) => { const an = dienstSchluessel(e) === dienstSchluessel(planTag(a)); return `<button type="button" class="wahl" data-akt="plandienst" data-k="${k}" aria-pressed="${an}">${an ? sym('Erledigt', 18) : ''}<span>${e.von} – ${e.bis}</span><span class="klein">${std(e.min)}&nbsp;Std.</span></button>`; }).join('')}</div>` : '<h2 class="titel P-dienste">Uhrzeit</h2>'}
       <div class="P-paar">${zeitfeld('Beginn', 'data-plan="von"', a.von)}${zeitfeld('Ende', 'data-plan="bis"', a.bis)}</div>
       <div class="P-paar">${zeitfeld('Pause von', 'data-plan="p0"', a.p[0][0])}${zeitfeld('Pause bis', 'data-plan="p1"', a.p[0][1])}</div>
-      <p class="klein leise P-hilfe">Geplante Dienste zählen noch nicht und kommen nicht auf den Stundenzettel. Ist der Tag da, tippst du auf „Hat stattgefunden“. Dann trägt die App den Dienst in den Stundenzettel der Woche ein.</p></div>
+      <p class="klein leise P-hilfe">Geplante Dienste sind nur eine Vorschau und kommen nicht auf den Stundenzettel. Deine Zeiten trägst du selbst ein. Danach verschwindet der geplante Dienst von allein.</p></div>
       <div class="fest"><p class="P-fehler" role="alert">${sym('Dringend')}<span id="planfehler"></span></p><p class="P-info" id="planinfo" aria-live="polite">${planinfo()}</p><button type="button" class="k k-voll k-gross" data-akt="planspeichern">Dienst planen</button></div>`;
   }
   /* ---------- Dienstplan aus einer Nachricht einlesen (dienstplan.js) ---------- */
@@ -1577,7 +1588,7 @@
   function dpHinweise(e) {
     const l = e.hinweise.map(x => [x]), schon = dpSchon(e); if (schon) return [[schon]];
     if (e.t < heute()) l.push(['Der Tag ist schon vorbei.']);
-    const da = daten.geplant.filter(g => g.t === e.t); if (da.length) l.push(['An dem Tag ist schon etwas geplant.', da.map(g => g.von + ' – ' + g.bis + ' bei ' + g.kunde).join(', ')]);
+    const da = offenePlaene().filter(g => g.t === e.t); if (da.length) l.push(['An dem Tag ist schon etwas geplant.', da.map(g => g.von + ' – ' + g.bis + ' bei ' + g.kunde).join(', ')]);
     if (e.neu) l.push(['Dieses Unternehmen kennt die App noch nicht.', 'Stimmt der Name?']); else if (e.unsicher) l.push(['Der Name steht etwas anders in der Nachricht.', 'Ist dieses Unternehmen gemeint?']);
     if (e.geraten) l.push(['Keine Uhrzeit in der Nachricht.', `Eingesetzt ist dein häufigster ${{ frueh: 'Frühdienst', spaet: 'Spätdienst', nacht: 'Nachtdienst' }[e.art]} dort.`]);
     if (e.von && e.bis && !rechne(dpTag(e)).fehler) { if (e.pause && !e.p.length) l.push([e.pause + ' Minuten Pause stehen in der Nachricht.', 'Trag ein, von wann bis wann.']); else if (pausenhinweis(dpTag(e))) l.push(['Es ist noch keine passende Pause eingetragen.']); }
@@ -1669,7 +1680,7 @@
     const a = l[0], z = l[l.length - 1], f = kmFahrten(), h = heute(), plus = x => x.reduce((s, e) => s + (e.km || 0), 0);
     const gefahren = z.km - a.km, arbeit = plus(f.filter(e => e.t <= z.t)), anteil = gefahren > 0 ? arbeit / gefahren * 100 : null;
     const d = new Date(h), ende = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0), danach = plus(f.filter(e => e.t > z.t)), schon = new Set(f.map(e => e.t + '|' + nk(e.name)));
-    const plan = daten.geplant.filter(g => g.t >= h && g.t <= ende && !schon.has(g.t + '|' + nk(g.kunde))).map(g => { const s = streckeZu(g.kunde, g.ort); return { g, km: s && Number.isFinite(s.km) ? s.km : null }; });
+    const plan = offenePlaene().filter(g => g.t >= h && g.t <= ende && !schon.has(g.t + '|' + nk(g.kunde))).map(g => { const s = streckeZu(g.kunde, g.ort); return { g, km: s && Number.isFinite(s.km) ? s.km : null }; });
     const plankm = plus(plan), arbeitEnde = arbeit + danach + plankm, start = Math.max(z.t + TAG, h), tage = Math.max(0, (ende - start) / TAG + 1), rest = 2 * arbeit + danach + plankm - gefahren;
     // Frühwarnung: Privat-km pro Tag bisher in diesem Monat (ab 5 Tagen), so weiter bis Monatsende
     const vonM = Math.max(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - TAG, a.t - TAG), tageM = (z.t - vonM) / TAG;
@@ -1874,7 +1885,7 @@
   }
   function vKilometer() {
     const a = ansicht, s = kmStand(), k = daten.km, km = x => kmZeig(x) + '&nbsp;km';
-    const hilfe = `<div class="karte wagenhilfe" id="wagenhilfe"${auf.wagenhilfe ? '' : ' hidden'}><p>Privat darfst du höchstens so viel fahren wie für die Arbeit.</p><p><b>Arbeit</b> ist der Weg von zu Hause zum Einsatz und zurück. Gezählt wird jeder Tag mit Stunden im Stundenzettel, mit der Strecke des Unternehmens. Urlaub, Krank, Frei und Abgelehnt zählen 0&nbsp;km. Geplante Dienste zählen erst, wenn sie stattgefunden haben, vorher nur in der Vorschau.</p><p><b>Privat</b> ist alles, was der Tacho mehr anzeigt.</p><p>Das ist kein Fahrtenbuch für das Finanzamt.</p></div>`;
+    const hilfe = `<div class="karte wagenhilfe" id="wagenhilfe"${auf.wagenhilfe ? '' : ' hidden'}><p>Privat darfst du höchstens so viel fahren wie für die Arbeit.</p><p><b>Arbeit</b> ist der Weg von zu Hause zum Einsatz und zurück. Gezählt wird jeder Tag mit Stunden im Stundenzettel, mit der Strecke des Unternehmens. Urlaub, Krank, Frei und Abgelehnt zählen 0&nbsp;km. Geplante Dienste zählen nur in der Vorschau, bis du den Tag selbst einträgst.</p><p><b>Privat</b> ist alles, was der Tacho mehr anzeigt.</p><p>Das ist kein Fahrtenbuch für das Finanzamt.</p></div>`;
     const oben = kopf('Dienstwagen', `<button type="button" class="wageninfo" data-akt="wagenhilfe" aria-label="Erklärung" aria-expanded="${!!auf.wagenhilfe}" aria-controls="wagenhilfe">${sym('Info')}</button>`);
     const eingabe = tachofelder(a, s);
     if (!s) return `${oben}<div class="oben-feld wagenstart">${hilfe}${AUTOBILD}<h2 class="zahl-klein">Dein Dienstwagen</h2><p>Trag den Tachostand ein, mit dem du den Wagen bekommen hast. Ab diesem Tag zählt die App.</p></div>
@@ -2276,14 +2287,6 @@
       if (f) { $('#planfehler').textContent = f[0]; wackle($(f[1])); return; }
       daten.geplant.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: a.tag, kunde: a.kunde.trim(), ort: a.ort.trim(), von: a.von, bis: a.bis, p: a.p.filter(p => p[0] || p[1]).map(p => [...p]) });
       merkeKunde({ kunde: a.kunde, ort: a.ort }); woche = montag(a.tag); speichern(); ansicht = { art: 'woche' }; zeige(); melde(`Dienst am ${tagkurz(a.tag)} geplant.`);
-    },
-    planok(b) {
-      const g = daten.geplant.find(x => x.id === b.dataset.id); if (!g) return;
-      const mo = montag(g.t), i = (g.t - mo) / TAG, name = g.kunde.trim().toLowerCase();
-      let z = daten.zettel.find(x => x.mo === mo && x.kunde.trim().toLowerCase() === name && !erledigt(x) && !x.sigK && !x.sigM && !x.tage[i]);
-      if (!z) daten.zettel.push(z = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), mo, kunde: g.kunde, ort: g.ort, tage: Array(7).fill(null), sigM: null, sigK: null, geteilt: false });
-      z.tage[i] = { von: g.von, bis: g.bis, p: g.p.length ? g.p.map(p => [...p]) : [], sonst: '' };
-      daten.geplant = daten.geplant.filter(x => x !== g); speichern(); zeige(); haken(); melde(`Eingetragen im Stundenzettel für ${g.kunde}.`);
     },
     async planweg(b) {
       const g = daten.geplant.find(x => x.id === b.dataset.id); if (!g) return;
@@ -2694,7 +2697,7 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
   function grussInnen() {
     const h = heute(), d = new Date(), nun = d.getHours() * 60 + d.getMinutes();
     const dienste = [], nimm = (t, ab, wo, plan) => { const a = uhrMin(t.von), b = uhrMin(t.bis); if (a === null || b === null) return; dienste.push({ s: a + ab * 1440, e: b + (b <= a ? 1440 : 0) + ab * 1440, wo, von: t.von, bis: t.bis, heute: !ab, t, plan }); };
-    for (const [t0, ab] of [[h, 0], [h - TAG, -1]]) { const mo = montag(t0), i = (t0 - mo) / TAG; for (const z of daten.zettel) if (z.mo === mo && z.tage[i]) nimm(z.tage[i], ab, z.kunde.trim()); for (const g of daten.geplant) if (g.t === t0) nimm(g, ab, (g.kunde || '').trim(), true); }
+    for (const [t0, ab] of [[h, 0], [h - TAG, -1]]) { const mo = montag(t0), i = (t0 - mo) / TAG; for (const z of daten.zettel) if (z.mo === mo && z.tage[i]) nimm(z.tage[i], ab, z.kunde.trim()); for (const g of daten.geplant) if (g.t === t0 && !planErledigt(g)) nimm(g, ab, (g.kunde || '').trim(), true); }
     const jetzt = dienste.find(x => x.s <= nun && nun < x.e), heuteL = dienste.filter(x => x.heute).sort((a, b) => a.s - b.s), g = grundAm(h), vorbei = heuteL.every(x => x.e <= nun);
     const notizDa = new Set(), karte = x => {
       const laeuft = x === jetzt, rest = x.e - nun, p = Math.round((nun - x.s) / (x.e - x.s) * 100), noch = `noch ${Math.floor(rest / 60)}:${zwei(rest % 60)} Std.`, r = x.e <= nun && !x.plan ? rechne(x.t) : null;

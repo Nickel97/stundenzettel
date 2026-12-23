@@ -1196,7 +1196,7 @@ html[data-farbe="koralle"] {
 /* ---------- 00-app ---------- */
 /* Rahmen der App: Seite, Kopf, Leiste, Fenster, Meldungen, Bewegungen */
 html { font-size: 17px; font: -apple-system-body; touch-action: pan-x pan-y; overflow-x: hidden; background: var(--feld); }
-body.sz { margin: 0; overflow-x: clip; }
+body.sz { margin: 0; overflow-x: clip; background: linear-gradient(var(--feld) var(--feldhoehe, 300px), var(--blatt) var(--feldhoehe, 300px)); } /* oben bleibt es farbig, wenn die Seite beim Blättern oder Wischen wandert */
 .sz #app { touch-action: pan-y; display: flex; flex-direction: column; max-width: 560px; min-height: 100vh; min-height: 100dvh; margin: 0 auto; background: var(--blatt); }
 .sz #app > * { flex-shrink: 0; min-width: 0; }
 .sz [hidden] { display: none !important; }
@@ -1319,7 +1319,7 @@ html.dreh.links #frage { rotate: -90deg; } html.dreh.rechts #frage { rotate: 90d
 @keyframes schreiben { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes faellt { 80% { opacity: 1; } to { transform: translate(var(--x), 105vh) rotate(var(--r)); opacity: 0; } }
 @keyframes flieg { 25% { transform: scale(1.1) rotate(-4deg); opacity: 1; } to { transform: translate(120px, -90vh) rotate(16deg) scale(.5); opacity: 0; } }
-.sz #app.neu > :not(.tagblatt) { animation: auf .2s var(--k-ruhig) both; }
+.sz #app.neu > :not(.tagblatt, .kopf, .kopf-klein, .oben-feld, .blatt-unten, .fest), .sz #app.neu > :is(.kopf, .kopf-klein, .oben-feld) > * { animation: auf .2s var(--k-ruhig) backwards; } /* Kopf und Farbfläche selbst stehen sofort, nur ihr Inhalt blendet ein */
 #unten { view-transition-name: unten; }
 ::view-transition-old(root) { animation: .16s ease-out both weg; } ::view-transition-new(root) { animation: none; }
 ::view-transition-old(unten) { display: none; } ::view-transition-new(unten) { animation: none; }
@@ -2020,8 +2020,8 @@ html.blattoffen body.sz { overflow: clip; }
 /* Seitenwechsel: hinein von rechts, zurück von links */
 @keyframes vonrechts { from { opacity: .3; transform: translateX(36px); } }
 @keyframes vonlinks { from { opacity: .3; transform: translateX(-28px); } }
-.sz #app.neu.hinein > :not(.tagblatt, .kopf, .kopf-klein) { animation: vonrechts .3s var(--k-ruhig) backwards; }
-.sz #app.neu.heraus > :not(.tagblatt, .kopf, .kopf-klein) { animation: vonlinks .28s var(--k-ruhig) backwards; }
+.sz #app.neu.hinein > :not(.tagblatt, .kopf, .kopf-klein, .oben-feld, .blatt-unten, .fest), .sz #app.neu.hinein > :is(.oben-feld, .blatt-unten) > * { animation: vonrechts .3s var(--k-ruhig) backwards; }
+.sz #app.neu.heraus > :not(.tagblatt, .kopf, .kopf-klein, .oben-feld, .blatt-unten, .fest), .sz #app.neu.heraus > :is(.oben-feld, .blatt-unten) > * { animation: vonlinks .28s 0s var(--k-ruhig) backwards !important; }
 /* Diagramme: Kurve zeichnet sich, Balken wachsen */
 @keyframes zeichnen { from { clip-path: inset(-20px 100% -20px -20px); } to { clip-path: inset(-20px); } }
 .sz .frisch .K-kurve svg { animation: zeichnen .7s .2s var(--k-ruhig) backwards; }
@@ -2037,8 +2037,8 @@ html.blattoffen body.sz { overflow: clip; }
 .sz #app.neu .D-stempel { animation: stempeln .36s .35s cubic-bezier(.2, 1.4, .5, 1) backwards; }
 /* Zettel: Tage der Reihe nach. Leere Seiten: das Bild schwebt einmal herein */
 .sz #app.neu .leerbild { animation: ploppen .45s .15s cubic-bezier(.2, 1.4, .4, 1) backwards; }
-/* Zurück geht schnell: nur die Seite gleitet, nichts baut sich neu auf */
-.sz #app.neu.heraus > * *:not(.jetzt, .kreisel) { animation: none !important; }
+/* Zurück geht schnell: nur der Inhalt gleitet, nichts baut sich neu auf */
+.sz #app.neu.heraus > :is(.oben-feld, .blatt-unten) > * *:not(.jetzt, .kreisel) { animation: none !important; }
 
 /* Stundenzettel: die sieben Tage kommen der Reihe nach, Marken und Plus springen auf */
 .sz #app.neu .blatt-unten > .tagzeile { animation-delay: calc(.12s + var(--z, 0) * .05s); }
