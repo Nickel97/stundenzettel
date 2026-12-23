@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 45; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 46; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -422,15 +422,22 @@
   const auf = {}; // geöffnete Klappen
   const zettel = () => daten.zettel.find(z => z.id === ansicht.id);
 
+  // Seitenwechsel: tiefer hinein kommt von rechts, zurück von links; Hauptseiten untereinander blenden nur über
+  let tiefe = 0, vorherArt = '';
+  function richtung() {
+    const a = ansicht.art, t = ['woche', 'monat', 'firmen', 'einrichten'].includes(a) ? 0 : ['stift', 'ich'].includes(a) ? 3 : ['strecke', 'dienstplan', 'kunde', 'sichern', 'entsperren'].includes(a) ? 2 : 1;
+    const karte = a === 'zettel' && !tiefe && !!document.startViewTransition, anders = a !== vorherArt && !!vorherArt && t !== 3 && tiefe !== 3 && !karte; // Zettel wächst aus seiner Karte
+    app.classList.toggle('hinein', anders && t > tiefe); app.classList.toggle('heraus', anders && t < tiefe); tiefe = t; vorherArt = a;
+  }
   function zeige(oben) {
     farben = null;
     const vorher = oben === false ? [...app.querySelectorAll('#gesamt, [id^="std"]')].map(e => [e.id, e.textContent]) : [];
     if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
-    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, dienstplan: vDienstplan, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]();
+    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, dienstplan: vDienstplan, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]() + tachoBlatt();
     const tabs = ['woche', 'monat', 'firmen', 'einrichten'].includes(ansicht.art);
     $('#unten').hidden = !tabs; app.classList.toggle('mit-tabs', tabs);
     document.querySelectorAll('#tabs button').forEach(b => b.dataset.akt === ansicht.art ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-    if (oben !== false) { window.scrollTo(0, 0); document.body.scrollTop = 0; app.classList.remove('neu'); void app.offsetWidth; app.classList.add('neu'); zaehle(); if (ansicht.art === 'woche' || ansicht.art === 'monat') { if (ansicht.art === 'woche') wocheGeschafft(); monatGeschafft(); } }
+    if (oben !== false) { window.scrollTo(0, 0); document.body.scrollTop = 0; app.classList.remove('neu'); richtung(); void app.offsetWidth; app.classList.add('neu'); zaehle(); if (ansicht.art === 'woche' || ansicht.art === 'monat') { if (ansicht.art === 'woche') wocheGeschafft(); monatGeschafft(); } }
     for (const [id, t] of vorher) { const e = document.getElementById(id); if (e && e.textContent !== t) (id === 'gesamt' ? huepf : rolle)(e); }
     neuLaden();
     if (ansicht.art === 'stift' || ansicht.art === 'ich') { $('#meldung').classList.remove('da'); starteStift(); }
@@ -733,7 +740,7 @@
   }
   // Woraus sich die Wochenstunden zusammensetzen: gearbeitet, jeder markierte Grund mit seinen Tagen, dazu die Feiertage mit Namen
   function aufstellung(min, feste) {
-    const paare = wochenpaare(woche), tage = f => ALLE7.filter(f).map(i => TAGE[i].slice(0, 2) + (festfrei(woche + i * TAG) ? ' (Feiertag)' : '')).join(', '), da = Object.keys(GRUND).filter(k => paare.some(p => p[0] === k)); if (!da.length && !feste.length) return '';
+    const paare = wochenpaare(woche), tage = f => ALLE7.filter(f).map(i => TAGE[i].slice(0, 2) + (festfrei(woche + i * TAG) ? ' (Feiertag)' : '')).join(', '), da = Object.keys(GRUND).filter(k => paare.some(p => p[0] === k)); if (!feste.length && !da.some(k => ZAEHLT.includes(k))) return ''; // nur wenn etwas mitzählt, sonst stünde dort zweimal dieselbe Zahl
     const zeile = (zeichen, name, wann, wert) => `<li>${sym(zeichen, 22)}<span class="was"><span>${name}</span><span class="klein leise">${wann}</span></span>${wert ? `<span class="stark">${wert}</span>` : ''}</li>`, h = m => std(m) + '&nbsp;Std.';
     return `<ul class="aufstellung" aria-label="Aufstellung">${da.length && min ? zeile('Uhrzeit', 'Gearbeitet', tage(i => gearbeitet(woche, i)), h(min)) : ''}${da.map(k => zeile(wochensym[k], GRUND[k][0], tage(i => paare[i][0] === k), k === 'abgelehnt' ? 'unbezahlt' : ZAEHLT.includes(k) && !wochenstd() ? '–' : h(paare.reduce((x, p) => x + (p[0] === k ? p[1] : 0), 0)))).join('')}${feste.map(t => zeile('Feiertag', feiertag(t).replace('nachtstag', 'nachts&shy;tag'), tagkurz(t), '')).join('')}${da.length ? `<li class="zusammen"><span class="was stark">Zusammen</span><span class="stark">${h(min + freiWoche(woche))}</span></li>` : ''}</ul>`;
   }
@@ -803,7 +810,7 @@
     const plan = daten.geplant.filter(g => montag(g.t) === woche).sort((a, b) => a.t - b.t || a.von.localeCompare(b.von)), faellig = daten.geplant.filter(g => g.t < heute() && montag(g.t) !== woche).sort((a, b) => a.t - b.t);
     const planmin = plan.reduce((x, g) => x + rechne(planTag(g)).min, 0), s = soll(woche), knopf = (akt, text) => `<button type="button" class="k k-weich k-klein" data-akt="${akt}">${sym('Plus', 22)}${text}</button>`;
     return `${kopfPfeile('KW&nbsp;' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], jetzt ? '' : '<button type="button" class="k" data-akt="jetzt">Heute</button>', ['woche', ISO(woche)])}
-      <div class="oben-feld">${grosseZahl(std(min + freiWoche(woche)))}${kacheln([zielKachel(liste), planmin ? kachel(`<b class="stark zaehl">Geplant +${std(planmin)}</b>`, s ? `zusammen ${std(min + freiWoche(woche) + planmin)}` : '') : '', jetzt ? kmKachel() : '', fahrzeitKachel(woche, min + freiWoche(woche))])}
+      <div class="oben-feld">${grosseZahl(std(min + freiWoche(woche)))}${kacheln([zielKachel(liste), planmin ? kachel(`<b class="stark zaehl">Geplant +${std(planmin)}</b>`, s ? `zusammen ${std(min + freiWoche(woche) + planmin)}` : '') : '', jetzt ? kmKachel() : ''])}
       ${wochenbild(liste)}
       ${aufstellung(min, feste)}</div>
       <div class="blatt-unten woche">${jetzt ? grussZeile() : ''}
@@ -941,7 +948,7 @@
       mitte = (g ? grundText : '<span class="leise block">Noch leer</span>') + unten([...wann, g ? 'Steht nicht auf dem Zettel' : '']);
       ende = `<span class="rund plusrund">${sym('Plus')}</span><span class="nurvor">Eintragen</span>`;
     }
-    return `<button type="button" class="zeile zeile-frei tagzeile" data-akt="tag" data-i="${i}" aria-expanded="${!!offenHier}">${tagMarke(z, t, i)}<span class="mitte">${mitte}</span>${ende}</button>`;
+    return `<button type="button" class="zeile zeile-frei tagzeile" style="--z:${i}" data-akt="tag" data-i="${i}" aria-expanded="${!!offenHier}">${tagMarke(z, t, i)}<span class="mitte">${mitte}</span>${ende}</button>`;
   }
 
   function vPruefen() {
@@ -1705,7 +1712,6 @@
   }
   // Fahrzeit (aus den Strecken) für einen Zeitraum, nur Tage bis heute
   const kmFahrzeit = (von, bis) => kmFahrten().filter(e => e.t >= von && e.t <= bis && e.s && Number.isFinite(e.s.min)).reduce((x, e) => x + e.s.min, 0);
-  function fahrzeitKachel(mo, arbeit) { if (!kmAn()) return ''; const m = kmFahrzeit(mo, mo + 6 * TAG); return m ? kachel(`<b class="stark zaehl">Fahrzeit +${std(m)}</b>`, `zusammen ${std(arbeit + m)}`) : ''; }
   const warnText = s => s.warnung ? `Du fährst gerade etwa ${kmText(s.tempo, 0)}&nbsp;km am Tag privat, ${s.proTag > 0 ? `erlaubt sind noch ${kmText(s.proTag, 0)}&nbsp;km` : 'erlaubt ist gerade nichts mehr'}. Machst du so weiter, bist du am ${kurz(s.ende)} im ${{ gruen: 'grünen', gelb: 'gelben', rot: 'roten' }[ampel(s.anteilEnde)]} Bereich.` : '';
   const warnHinweis = s => s.warnung ? hinweis('rot', 'Dringend', `<b class="stark">${s.rest < 0 ? 'Zu viel privat gefahren' : 'Dienstwagen wird knapp'}</b><br>${warnText(s)}`) : '';
   // Vergleich mit dem Monat davor
@@ -1857,12 +1863,20 @@
   function feldfehler(id, text, feld) { const e = $(id), f = $(feld), h = f && f.closest('.feld'); if (!e) return; if (h) h.append(e); e.textContent = text; wackle(f); }
   const fehlerzeile = id => `<p class="feld-hinweis rot wagenfehler" id="${id}" role="alert"></p>`;
   const heimfeld = (name, art = '') => `<div class="feld ${art}"><label><span class="feld-name">${name}</span><span class="feld-kasten"><input type="text" data-heim="1" value="${esc(daten.km.heim)}" placeholder="Straße, PLZ, Ort" autocomplete="off"></span></label></div>`;
+  // Felder für einen Tachostand: beim ersten Start auf der Seite, sonst im Fenster von unten
+  const tachofelder = (a, s) => `<div class="feldgruppe wagenfelder"><div class="feld"><label><span class="feld-name">Tachostand</span><span class="feld-kasten wagenzahl"><input type="text" inputmode="decimal" data-tacho="km" value="${esc(a.tk)}" autocomplete="off" placeholder="${s ? tachoText(s.z.km) : 'z. B. 11.000'}"><span class="stark">km</span></span></label>${fehlerzeile('tachofehler')}</div>
+      <div class="feld"><label><span class="feld-name">Tag</span><span class="feld-kasten">${sym('Monat', 22)}<input type="date" data-tacho="t" value="${ISO(a.tt)}" max="${ISO(heute())}"></span></label></div></div>`;
+  function tachoBlatt() {
+    const s = ansicht.tacho && kmStand(); if (!s) return '';
+    return `<div class="tagblatt" id="tagblatt"><div class="blattgrund" data-akt="blattzu"></div><div class="bogen blattbox" role="dialog" aria-modal="true" aria-label="Tachostand eintragen"><div class="griff" aria-hidden="true"></div>
+      <div class="blattkopf2"><span class="rund">${sym('Tacho')}</span><div class="mitte"><h2 class="titel">Tachostand eintragen</h2><p class="klein leise">Zuletzt ${tachoText(s.z.km)}&nbsp;km am ${datum(s.z.t)}</p></div></div>
+      <div class="B-inhalt">${tachofelder(ansicht, s)}</div><div class="B-fuss"><button type="button" class="k k-voll k-gross" data-akt="tachospeichern">Speichern</button></div></div></div>`;
+  }
   function vKilometer() {
     const a = ansicht, s = kmStand(), k = daten.km, km = x => kmZeig(x) + '&nbsp;km';
     const hilfe = `<div class="karte wagenhilfe" id="wagenhilfe"${auf.wagenhilfe ? '' : ' hidden'}><p>Privat darfst du höchstens so viel fahren wie für die Arbeit.</p><p><b>Arbeit</b> ist der Weg von zu Hause zum Einsatz und zurück. Gezählt wird jeder Tag mit Stunden im Stundenzettel, mit der Strecke des Unternehmens. Urlaub, Krank, Frei und Abgelehnt zählen 0&nbsp;km. Geplante Dienste zählen erst, wenn sie stattgefunden haben, vorher nur in der Vorschau.</p><p><b>Privat</b> ist alles, was der Tacho mehr anzeigt.</p><p>Das ist kein Fahrtenbuch für das Finanzamt.</p></div>`;
     const oben = kopf('Dienstwagen', `<button type="button" class="wageninfo" data-akt="wagenhilfe" aria-label="Erklärung" aria-expanded="${!!auf.wagenhilfe}" aria-controls="wagenhilfe">${sym('Info')}</button>`);
-    const eingabe = `<div class="feldgruppe wagenfelder"><div class="feld"><label><span class="feld-name">Tachostand</span><span class="feld-kasten wagenzahl"><input type="text" inputmode="decimal" data-tacho="km" value="${esc(a.tk)}" autocomplete="off" placeholder="${s ? tachoText(s.z.km) : 'z. B. 11.000'}"><span class="stark">km</span></span></label>${fehlerzeile('tachofehler')}</div>
-      <div class="feld"><label><span class="feld-name">Tag</span><span class="feld-kasten">${sym('Monat', 22)}<input type="date" data-tacho="t" value="${ISO(a.tt)}" max="${ISO(heute())}"></span></label></div></div>`;
+    const eingabe = tachofelder(a, s);
     if (!s) return `${oben}<div class="oben-feld wagenstart">${hilfe}${AUTOBILD}<h2 class="zahl-klein">Dein Dienstwagen</h2><p>Trag den Tachostand ein, mit dem du den Wagen bekommen hast. Ab diesem Tag zählt die App.</p></div>
       <div class="blatt-unten">${eingabe}${erklaer('Oder Startdaten laden', 'Aus einer Kilometer-Datei übernimmt die App Tachostände, Strecken und frühere Dienste. Es wird nur ergänzt, nichts gelöscht.')}${wagenknopf('einlesen', 'Einlesen', 'Kilometer-Datei laden', 'Mit früheren Fahrten und Ständen')}</div>
       <div class="fest"><button type="button" class="k k-voll k-gross" data-akt="tachospeichern">Als Übernahme speichern</button></div>`;
@@ -1904,7 +1918,6 @@
       ${erklaer('Kilometer-Liste', 'Alle Fahrten seit der Übernahme, mit Monaten und Tachoständen. Zum Beispiel als Nachweis für deine Firma.')}<div class="wagenliste">${wagenknopf('kmpdf', 'Stundenzettel', 'Als PDF', 'Zum Ausdrucken oder Verschicken')}${wagenknopf('kmexcel', 'Excel', 'Als Excel', 'Fahrten, Monate und Tachostände')}</div>
       ${erklaer('Startdaten', 'Aus einer Kilometer-Datei übernimmt die App Tachostände, Strecken und frühere Dienste. Es wird nur ergänzt, nichts doppelt angelegt.')}${wagenknopf('einlesen', 'Einlesen', 'Kilometer-Datei laden', '')}`;
     return `${oben}${feld}<div class="blatt-unten">${hinweise.length ? `<div class="wagenliste wagenhinweise">${hinweise.join('')}</div>` : ''}${stand}
-      ${abschnitt('Tachostand eintragen')}<p class="klein leise wagenzuletzt">Zuletzt ${tachoText(s.z.km)}&nbsp;km am ${datum(s.z.t)}</p>${eingabe}<button type="button" class="k k-voll k-gross" data-akt="tachospeichern">Tachostand speichern</button>
       ${vorschau}${strecken}${klappen}${fahrten}${alles}</div>
       <div class="fest"><button type="button" class="k k-voll k-gross" data-akt="tachoschnell">${sym('Tacho', 22)}Tachostand eintragen</button></div>`;
   }
@@ -2088,7 +2101,7 @@
 
   /* ---------- Unterschrift zeichnen ---------- */
   let striche = [];
-  function male(c, s, einpassen) {
+  function male(c, s, einpassen, anteil = 1) { // anteil: nur so viel vom Schriftzug, siehe schreibeSig
     const r = { width: c.offsetWidth, height: c.offsetHeight }, d = devicePixelRatio || 1; // Maße ohne Drehung
     c.width = r.width * d; c.height = r.height * d;
     const g = c.getContext('2d'); g.scale(d, d); g.lineWidth = einpassen ? 2 : 2.8; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = getComputedStyle(c).color; // Tinte passend zu hell oder dunkel, gespeichert werden nur die Punkte
@@ -2098,7 +2111,9 @@
       const x0 = Math.min(...xs), y0 = Math.min(...ys), b = Math.max(...xs) - x0 || 1, h = Math.max(...ys) - y0 || 1;
       f = Math.min((r.width - 12) / b, (r.height - 10) / h, 1); dx = (r.width - b * f) / 2 - x0 * f; dy = (r.height - h * f) / 2 - y0 * f;
     }
-    for (const l of s) {
+    let rest = Math.ceil(s.reduce((n, l) => n + l.length, 0) * anteil);
+    for (const ganz of s) {
+      const l = ganz.slice(0, rest); rest -= l.length; if (!l.length) break;
       g.beginPath(); g.moveTo(l[0][0] * f + dx, l[0][1] * f + dy);
       if (l.length === 1) g.lineTo(l[0][0] * f + dx + 0.1, l[0][1] * f + dy);
       for (const p of l.slice(1)) g.lineTo(p[0] * f + dx, p[1] * f + dy);
@@ -2136,6 +2151,11 @@
   // Gespeicherte Unterschriften in ihre Felder zeichnen: eigene (ich), auf dem Zettel eigene (m) und Kunde (k)
   function maleAlle() {
     $$('canvas[data-sig]').forEach(c => { const z = zettel(), s = { ich: daten.sig, m: z && z.sigM && z.sigM.s, k: z && z.sigK && z.sigK.s }[c.dataset.sig]; if (s) male(c, s, true); });
+  }
+  // Eine gerade eingefügte Unterschrift schreibt sich einmal selbst
+  function schreibeSig(k) {
+    const c = app.querySelector(`canvas[data-sig="${k}"]`), z = zettel(), s = z && { m: z.sigM, k: z.sigK }[k]; if (!c || !s || !s.s || !bewegung()) return;
+    let ab = 0; const schritt = t => { if (!c.isConnected) return; ab = ab || t; const a = Math.min(1, (t - ab) / 700); male(c, s.s, true, Math.max(.01, a)); if (a < 1) requestAnimationFrame(schritt); }; requestAnimationFrame(schritt);
   }
   // Beim Drehen des iPhones die Zeichnung behalten
   addEventListener('resize', () => { const c = $('.pad canvas'); if (c) male(c, striche); maleAlle(); });
@@ -2184,13 +2204,13 @@
     blattzu() { blattZu(); },
     suchen() { ansicht = { art: 'suche', q: '', zurueck: ansicht.art === 'suche' ? ansicht.zurueck : ansicht }; zeige(); const f = $('#zsuche'); if (f) f.focus(); },
     suchezu() { ansicht = ansicht.zurueck || { art: 'woche' }; zeige(); },
-    farbe(b) { daten.farbe = b.dataset.f === 'blau' ? '' : b.dataset.f; speichern(); setzeFarbe(); zeige(false); },
+    farbe(b) { const los = () => { daten.farbe = b.dataset.f === 'blau' ? '' : b.dataset.f; speichern(); setzeFarbe(); zeige(false); }; if (document.startViewTransition && bewegung()) document.startViewTransition(los); else los(); },
     zurueck() { woche -= 7 * TAG; blaettere(-1); }, vor() { woche += 7 * TAG; blaettere(1); }, jetzt() { const r = Math.sign(montag(heute()) - woche); woche = montag(heute()); r ? blaettere(r) : zeige(); },
     woche() { ansicht = { art: 'woche' }; zeige(); }, einrichten() { ansicht = { art: 'einrichten' }; zeige(); },
     monat() { const d = new Date(woche + 3 * TAG); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; zeige(); },
     monatvor(_, um = 1) { const d = new Date(Date.UTC(ansicht.jahr, ansicht.monat + um, 1)); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; blaettere(Math.sign(um)); },
     monatzurueck() { tu.monatvor(null, -1); },
-    reiter(b) { reiter = b.dataset.k; zeige(false); zaehle(); }, lohn() { ansicht = { art: 'lohn', zurueck: ansicht }; zeige(); }, sicherung() { ansicht = { art: 'sicherung', zurueck: ansicht }; zeige(); },
+    reiter(b) { const neu = reiter !== b.dataset.k; reiter = b.dataset.k; zeige(false); zaehle(); const m = $('.mo-inhalt'); if (neu && m) m.classList.add('frisch'); }, lohn() { ansicht = { art: 'lohn', zurueck: ansicht }; zeige(); }, sicherung() { ansicht = { art: 'sicherung', zurueck: ansicht }; zeige(); },
     grund(b) { grund = b.dataset.k; zeige(false); $(`[data-akt=grund][data-k=${grund}]`).focus({ preventScroll: true }); },
     frei(b) {
       const t = woche + b.dataset.i * TAG, weg = grundAm(t) === grund;
@@ -2273,7 +2293,7 @@
     kilometer() { if (ansicht.art === 'strecke') { ansicht = ansicht.km; return zeige(); } ansicht = { art: 'kilometer', zurueck: ansicht.art === 'kilometer' ? ansicht.zurueck : ansicht, tt: heute(), tk: '' }; zeige(); },
     async kmpdf() { const s = kmStand(); if (!s || !s.f.length) { melde('Noch keine Fahrten für die Liste.'); return; } if (await ausgeben([kmPdf(s)])) melde('Kilometer-Liste erstellt.'); },
     async kmexcel() { const s = kmStand(); if (!s || !s.f.length) { melde('Noch keine Fahrten für die Liste.'); return; } if (await ausgeben([alsTabelle(`Kilometer_${ISO(heute())}.xlsx`, kmBlaetter(s))])) melde('Excel-Liste erstellt.'); },
-    tachoschnell() { if (ansicht.art !== 'kilometer') tu.kilometer(); const e = $('[data-tacho=km]'); if (e) { e.scrollIntoView({ block: 'center' }); e.focus(); } },
+    tachoschnell() { if (!kmStand()) { if (ansicht.art !== 'kilometer') tu.kilometer(); } else { ansicht.tacho = true; ansicht.tk = ''; ansicht.tt = heute(); zeige(false); blattAuf(); } const e = $('[data-tacho=km]'); if (e) { if (!ansicht.tacho) e.scrollIntoView({ block: 'center' }); e.focus({ preventScroll: true }); } },
     // Erklärung im Kopf auf- und zuklappen
     wagenhilfe(b) { const p = $('#wagenhilfe'), an = auf.wagenhilfe = !auf.wagenhilfe; b.setAttribute('aria-expanded', an); p.hidden = !an; if (an) { window.scrollTo(0, 0); document.body.scrollTop = 0; aufklappen(p); } },
     async tachospeichern() {
@@ -2285,7 +2305,7 @@
       if (sprung && !await frage('Stimmt der Tachostand?', `${tachoText(km)} km wären ${kmText(sprung[0], 0)} km in ${sprung[1] === 1 ? '1 Tag' : sprung[1] + ' Tagen'} (Stand vom ${datum(sprung[2])}), also etwa ${kmText(sprung[0] / sprung[1], 0)} km am Tag. Vielleicht vertippt?`, 'Ja, stimmt', 'Ändern', 'sanft')) { wackle($('[data-tacho=km]')); return; }
       if (ansicht !== a) return;
       daten.km.tacho = [...daten.km.tacho.filter(e => e.t !== t), { t, km }]; if (!speichern()) return;
-      a.tk = ''; a.tt = heute(); zeige(false); haken(); melde(l.length ? `Tachostand ${tachoText(km)} km gespeichert.` : 'Übernahme gespeichert. Ab diesem Tag zählt die App.');
+      a.tk = ''; a.tt = heute(); a.tacho = false; zeige(false); haken(); melde(l.length ? `Tachostand ${tachoText(km)} km gespeichert.` : 'Übernahme gespeichert. Ab diesem Tag zählt die App.');
     },
     async tachoweg(b) {
       const t = +b.dataset.t, e = daten.km.tacho.find(x => x.t === t); if (!e) return;
@@ -2359,7 +2379,7 @@
       const z = zettel();
       if (!daten.sig) { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); return; }
       const p = problem(z); if (p) { melde(p); return; }
-      z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false); if (z.sigK) haken();
+      z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false); schreibeSig('m'); if (z.sigK) haken();
     },
     ichraus() { zettel().sigM = null; speichern(); zeige(false); },
     async kunde() {
@@ -2378,7 +2398,7 @@
       if (ansicht.art === 'ich') { daten.sig = striche; if (speichern()) tu.abbruch(); return; }
       const z = zettel(); z.sigK = { datum: datum(heute()), s: striche }; merkeKunde(z);
       if (!speichern()) { z.sigK = null; return; }
-      ansicht = { art: 'zettel', id: z.id }; zeige(); if (z.sigM) haken(); melde('Unterschrift gespeichert.');
+      ansicht = { art: 'zettel', id: z.id }; zeige(); schreibeSig('k'); if (z.sigM) haken(); melde('Unterschrift gespeichert.');
     },
     async aendern() {
       const z = zettel(); if (!await frage('Zettel ändern?', 'Beide Unterschriften werden entfernt. Der Kunde muss danach neu unterschreiben.', 'Ändern', 'Abbrechen', 'gefahr')) return;
@@ -2575,7 +2595,7 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
   // Runder Plus-Knopf unten rechts
   $('#plus').addEventListener('click', () => {
     let km = false; try { km = !!kmStand(); } catch (e) { }
-    menue('', [['neu', 'Neuer Stundenzettel', 'Stundenzettel'], ['planen', 'Dienst planen', 'Monat'], ['dienstplan', 'Dienstplan einlesen', 'Einlesen'], ...(km ? [['kilometer', 'Tachostand eintragen', 'Tacho']] : []), ['suchen', 'Zettel suchen', 'Suchen']], w => {
+    menue('', [['neu', 'Neuer Stundenzettel', 'Stundenzettel'], ['planen', 'Dienst planen', 'Monat'], ['dienstplan', 'Dienstplan einlesen', 'Einlesen'], ...(km ? [['tachoschnell', 'Tachostand eintragen', 'Tacho']] : []), ['suchen', 'Zettel suchen', 'Suchen']], w => {
       if (ansicht.art !== 'woche' && (w === 'neu' || w === 'planen' || w === 'dienstplan')) woche = montag(heute());
       tu[w]();
     });
@@ -2630,9 +2650,11 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
     b.lastChild.animate([{ transform: 'translateY(100%)' }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.9,.25,1)' });
     b.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 });
   }
+  // Der gerade eingetragene Tag hebt sich in der Liste kurz hervor
+  function betone(i) { if (ansicht.art === 'zettel') zaehle(); const z = ansicht.art === 'zettel' && zettel(), e = z && i >= 0 && z.tage[i] && $(`#app [data-akt=tag][data-i="${i}"]`); if (e && bewegung()) e.animate([{ transform: 'none' }, { transform: 'scale(1.035)' }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,.8,.2,1)' }); }
   function blattZu(dann) {
     if (klappt) return;
-    const b = $('#tagblatt'), fertig = () => { klappt = false; offen = -1; if (dann) dann(); zeige(false); };
+    const b = $('#tagblatt'), i = offen, fertig = () => { klappt = false; offen = -1; ansicht.tacho = false; if (dann) dann(); zeige(false); betone(i); };
     if (!b || !bewegung()) return fertig();
     klappt = true; const box = b.lastChild;
     box.animate([{ transform: box.style.transform || 'none' }, { transform: 'translateY(105%)' }], { duration: 230, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = fertig;

@@ -1223,7 +1223,7 @@ body.sz { margin: 0; overflow-x: clip; }
 .sz .oben-feld { padding: 0 16px 52px; background: var(--feld); display: flow-root; }
 .sz .blatt-unten { position: relative; z-index: 1; flex: 1 0 auto; margin-top: -32px; padding: 14px 16px 34px; border-radius: 32px 32px 0 0; background: var(--blatt); }
 .sz .seite { flex: 1 0 auto; padding: 16px 16px 34px; }
-.sz #app.mit-tabs > :last-child:not(.tagblatt) { padding-bottom: calc(max(24px, env(safe-area-inset-bottom) + 4px) + 110px); }
+.sz #app.mit-tabs > :nth-last-child(1 of :not(.tagblatt)) { padding-bottom: calc(max(24px, env(safe-area-inset-bottom) + 4px) + 110px); }
 .sz .fest { position: sticky; bottom: 0; z-index: 2; margin-top: auto; padding: 10px 16px max(20px, env(safe-area-inset-bottom)); background: var(--blatt); }
 /* Abschnittskopf: Überschrift links, Knopf oder Anzahl rechts */
 .sz .abschnitt { margin-top: 30px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -1729,6 +1729,7 @@ body.sz:has(#app > .fest > .k-gross + .k) #meldung { bottom: calc(max(20px, env(
 .sz .wagenmonat > :first-child { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .sz .wagenmonat .zahl-klein { font-size: calc(40 * var(--p)); line-height: calc(46 * var(--p)); }
 .sz .wagenmonat .G-paar { margin-top: 12px; padding-top: 12px; border-top: 2px solid var(--linie); }
+.sz .wagenzahl input::placeholder { color: var(--matt); font-weight: 500; }
 
 /* ---------- woche ---------- */
 /* Kleine Kopfzeile beim Scrollen (Woche, Monat, Jahr): Der Kopf behält seine Höhe, nur das Gemalte wird schmaler. So ruckelt nichts. */
@@ -1980,3 +1981,66 @@ html.gerollt .sz .kopf > * { opacity: 0; visibility: hidden; }
 .sz .kundeauf .mitte, .sz .papierblatt h2, .sz .tagzeile .mitte { hyphens: auto; -webkit-hyphens: auto; }
 /* Offenes Fenster: Seite steht still, der klebende Kopf bleibt dabei an seinem Platz */
 html.blattoffen body.sz { overflow: clip; }
+
+/* ---------- zz-bewegung ---------- */
+/* Bewegungen beim Öffnen einer Seite (nur #app.neu, also nie bei jedem Antippen) und beim Wechsel im Monat (.frisch).
+   „Bewegung reduzieren“ am iPhone schaltet alles ab, siehe 00-app.css. */
+@keyframes hoch { from { opacity: 0; transform: translateY(16px); } }
+@keyframes fuellen { from { transform: scaleX(0); } }
+@keyframes ploppen { from { opacity: 0; transform: scale(.7); } }
+@keyframes hops { 35% { transform: translateY(-5px) scale(1.12); } 70% { transform: translateY(1px) scale(.97); } }
+@keyframes atmen { 50% { opacity: .45; } }
+.sz #app.neu .zahl-gross { animation: hoch .35s var(--k-ruhig) backwards; }
+.sz #app.neu .kachel { animation: ploppen .3s .06s var(--k-ruhig) backwards; }
+.sz #app.neu .kachel:nth-child(2) { animation-delay: .11s; } .sz #app.neu .kachel:nth-child(n+3) { animation-delay: .16s; }
+.sz #app.neu .blatt-unten > *, .sz .frisch > * { animation: hoch .35s .08s var(--k-ruhig) backwards; }
+.sz #app.neu .blatt-unten > :nth-child(2), .sz .frisch > :nth-child(2) { animation-delay: .13s; }
+.sz #app.neu .blatt-unten > :nth-child(3), .sz .frisch > :nth-child(3) { animation-delay: .18s; }
+.sz #app.neu .blatt-unten > :nth-child(4), .sz .frisch > :nth-child(4) { animation-delay: .22s; }
+.sz #app.neu .blatt-unten > :nth-child(n+5), .sz .frisch > :nth-child(n+5) { animation-delay: .26s; }
+/* Woche: Dienste wachsen Tag für Tag von oben, der Strich „jetzt“ atmet */
+.sz #app.neu .spalte { --n: 0s; }
+.sz #app.neu .spalte:nth-child(2) { --n: .05s; } .sz #app.neu .spalte:nth-child(3) { --n: .1s; } .sz #app.neu .spalte:nth-child(4) { --n: .15s; }
+.sz #app.neu .spalte:nth-child(5) { --n: .2s; } .sz #app.neu .spalte:nth-child(6) { --n: .25s; } .sz #app.neu .spalte:nth-child(7) { --n: .3s; }
+.sz #app.neu .spalte .block { transform-origin: top; animation: wachsen .32s calc(var(--n) + .1s) var(--k-ruhig) backwards; }
+.sz #app.neu .spalte .block ~ .block { animation-delay: calc(var(--n) + .26s); }
+.sz #app.neu .spalte .zeichen { animation: ploppen .3s calc(var(--n) + .1s) var(--k-ruhig) backwards; }
+.sz .spur > .jetzt { animation: atmen 2.4s 1s ease-in-out infinite; }
+.sz #app.neu .heute-lauf .balken > i { transform-origin: left; animation: fuellen .6s .3s var(--k-ruhig) backwards; }
+.sz #app.neu .schritte i.da { transform-origin: left; animation: fuellen .35s .3s var(--k-ruhig) backwards; }
+/* Monat: die Tage erscheinen Reihe für Reihe */
+.sz #app.neu .kalender .tag { animation: ploppen .26s .1s var(--k-ruhig) backwards; }
+.sz #app.neu .kalender > :nth-child(n+8) { animation-delay: 0.145s; } .sz #app.neu .kalender > :nth-child(n+15) { animation-delay: 0.190s; } .sz #app.neu .kalender > :nth-child(n+22) { animation-delay: 0.235s; } .sz #app.neu .kalender > :nth-child(n+29) { animation-delay: 0.280s; } .sz #app.neu .kalender > :nth-child(n+36) { animation-delay: 0.325s; } .sz #app.neu .kalender > :nth-child(n+43) { animation-delay: 0.370s; }
+/* Leiste und Menü */
+.sz .leiste button[aria-current] svg { animation: hops .4s var(--k-ruhig); }
+.sz .menue[open] .zeile { animation: hoch .3s .1s var(--k-ruhig) backwards; }
+.sz .menue[open] .zeile:nth-of-type(2) { animation-delay: .14s; } .sz .menue[open] .zeile:nth-of-type(3) { animation-delay: .18s; } .sz .menue[open] .zeile:nth-of-type(n+4) { animation-delay: .22s; }
+#plus svg { transition: transform .3s cubic-bezier(.2, .8, .2, 1); } body:has(dialog.menue[open]) #plus svg { transform: rotate(135deg); }
+
+/* Seitenwechsel: hinein von rechts, zurück von links */
+@keyframes vonrechts { from { opacity: .3; transform: translateX(36px); } }
+@keyframes vonlinks { from { opacity: .3; transform: translateX(-28px); } }
+.sz #app.neu.hinein > :not(.tagblatt, .kopf, .kopf-klein) { animation: vonrechts .3s var(--k-ruhig) backwards; }
+.sz #app.neu.heraus > :not(.tagblatt, .kopf, .kopf-klein) { animation: vonlinks .28s var(--k-ruhig) backwards; }
+/* Diagramme: Kurve zeichnet sich, Balken wachsen */
+@keyframes zeichnen { from { clip-path: inset(-20px 100% -20px -20px); } to { clip-path: inset(-20px); } }
+.sz .frisch .K-kurve svg { animation: zeichnen .7s .2s var(--k-ruhig) backwards; }
+.sz .frisch .K-kurve .punkt { animation: ploppen .3s .45s var(--k-ruhig) backwards; }
+.sz .frisch .K-kurve .punkt.zuletzt { animation-delay: .7s; }
+.sz .frisch .K-spur > i { transform-origin: left; animation: fuellen .45s .3s var(--k-ruhig) backwards; }
+.sz .frisch .K-waage i { animation: daempfen .4s .35s backwards; }
+.sz #app.neu .I-spur > span { transform-origin: bottom; animation: wachsen .4s .15s var(--k-ruhig) backwards; }
+.sz #app.neu .I-balken > :nth-child(2) .I-spur > span { animation-delay: 0.18s; } .sz #app.neu .I-balken > :nth-child(3) .I-spur > span { animation-delay: 0.21s; } .sz #app.neu .I-balken > :nth-child(4) .I-spur > span { animation-delay: 0.24s; } .sz #app.neu .I-balken > :nth-child(5) .I-spur > span { animation-delay: 0.27s; } .sz #app.neu .I-balken > :nth-child(6) .I-spur > span { animation-delay: 0.30s; } .sz #app.neu .I-balken > :nth-child(7) .I-spur > span { animation-delay: 0.33s; } .sz #app.neu .I-balken > :nth-child(8) .I-spur > span { animation-delay: 0.36s; } .sz #app.neu .I-balken > :nth-child(9) .I-spur > span { animation-delay: 0.39s; } .sz #app.neu .I-balken > :nth-child(10) .I-spur > span { animation-delay: 0.42s; } .sz #app.neu .I-balken > :nth-child(11) .I-spur > span { animation-delay: 0.45s; } .sz #app.neu .I-balken > :nth-child(12) .I-spur > span { animation-delay: 0.48s; }
+/* Fertiger Zettel: Häkchen nacheinander, der Stempel schlägt auf */
+.sz #app.neu .D-punkt { animation: ploppen .3s .2s cubic-bezier(.2, 1.5, .4, 1) backwards; }
+.sz #app.neu .D-schritt:nth-child(2) .D-punkt { animation-delay: .32s; } .sz #app.neu .D-schritt:nth-child(3) .D-punkt { animation-delay: .44s; } .sz #app.neu .D-schritt:nth-child(4) .D-punkt { animation-delay: .56s; }
+.sz #app.neu .D-stempel { animation: stempeln .36s .35s cubic-bezier(.2, 1.4, .5, 1) backwards; }
+/* Zettel: Tage der Reihe nach. Leere Seiten: das Bild schwebt einmal herein */
+.sz #app.neu .leerbild { animation: ploppen .45s .15s cubic-bezier(.2, 1.4, .4, 1) backwards; }
+/* Zurück geht schnell: nur die Seite gleitet, nichts baut sich neu auf */
+.sz #app.neu.heraus > * *:not(.jetzt, .kreisel) { animation: none !important; }
+
+/* Stundenzettel: die sieben Tage kommen der Reihe nach, Marken und Plus springen auf */
+.sz #app.neu .blatt-unten > .tagzeile { animation-delay: calc(.12s + var(--z, 0) * .05s); }
+.sz #app.neu .tagzeile :is(.B-tag, .plusrund, .kz) { animation: ploppen .32s calc(.2s + var(--z, 0) * .05s) cubic-bezier(.2, 1.4, .4, 1) backwards; }
+.sz #app.neu .papier tr, .sz #app.neu .D-papier tr { animation: daempfen .3s .15s backwards; }
