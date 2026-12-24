@@ -1,6 +1,6 @@
 /* Macht die App offline nutzbar. Nach JEDER Änderung VERSION hier und APP_VERSION in app.js hochzählen. */
-const VERSION = 'stundenzettel-50';
-const DATEIEN = ['./', 'index.html', 'stil.css', 'Figtree.woff2', 'Figtree-ext.woff2', 'app.js', 'pdf.js', 'abrechnung.js', 'tabelle.js', 'lohnsteuer.js', 'dienstplan.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'stundenzettel-51';
+const DATEIEN = ['./', 'index.html', 'stil.css', 'Figtree.woff2', 'Figtree-ext.woff2', 'app.js', 'himmel.js', 'pdf.js', 'abrechnung.js', 'tabelle.js', 'lohnsteuer.js', 'dienstplan.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(

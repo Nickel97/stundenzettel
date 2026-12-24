@@ -19,9 +19,11 @@
 <link rel="icon" href="icon-192.png">
 <title>Stundenzettel</title>
 <link rel="stylesheet" href="stil.css">
+<script src="himmel.js"></script>
 </head>
 <body class="sz">
-<script>if (!matchMedia('(prefers-reduced-motion: reduce)').matches && (performance.getEntriesByType('navigation')[0] || {}).type !== 'reload') document.documentElement.classList.add('start')</script>
+<script>try { if (!localStorage.getItem('sz.daten')) localStorage.setItem('sz.start', 'dunkel'); if (localStorage.getItem('sz.start')) document.documentElement.classList.add('startdunkel') } catch (e) { }
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches && (performance.getEntriesByType('navigation')[0] || {}).type !== 'reload') document.documentElement.classList.add('start')</script>
 <div id="start" aria-hidden="true"><svg width="132" height="132" viewBox="0 0 100 100"><rect width="100" height="100" rx="22.5" style="fill:var(--haupt)"/><g style="fill:var(--auf-haupt)"><g opacity=".28"><rect x="18" y="20" width="17" height="60" rx="8.5"/><rect x="41.5" y="20" width="17" height="60" rx="8.5"/><rect x="65" y="20" width="17" height="60" rx="8.5"/></g><g class="balken"><rect x="18" y="20" width="17" height="30" rx="8.5"/><rect x="41.5" y="30" width="17" height="30" rx="8.5"/><rect x="65" y="46" width="17" height="34" rx="8.5"/></g></g></svg><p>Stundenzettel</p></div>
 <main id="app"></main>
 <div id="unten" class="unten" hidden>

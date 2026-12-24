@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 50; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 51; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -1561,7 +1561,7 @@
   const offenePlaene = () => daten.geplant.filter(g => g.t >= heute() && !planErledigt(g));
   function planKarte(g) {
     const r = rechne(planTag(g)), mo = montag(g.t), zs = zuschlagEuro(mo, (g.t - mo) / TAG, planTag(g));
-    const notiz = notizZu(g.kunde), mehr = [zs ? zuschlagText(zs).replace(' €', '&nbsp;€') : '', kmMarke(g.t, g.kunde, g.ort)].filter(Boolean).join(' · ');
+    const los = losfahren(g.kunde, g.ort, uhrMin(g.von)), notiz = notizZu(g.kunde), mehr = [los ? `Losfahren ${los.um}` : '', zs ? zuschlagText(zs).replace(' €', '&nbsp;€') : '', kmMarke(g.t, g.kunde, g.ort)].filter(Boolean).join(' · ');
     return `<article class="karte plankarte"><div class="plan-kopf">${kz(g.kunde, 48, 'geplant')}<div><h3 class="kartentitel zwischen"><span>${tagkurz(g.t).slice(0, 3)}${datum(g.t)}</span><span class="plan-std">${std(r.min)}&nbsp;Std.</span></h3><p class="name">${esc(g.kunde)}</p><div class="plan-unten"><div><p>${g.von} – ${g.bis}&nbsp;Uhr</p>${mehr ? `<p class="klein leise">${mehr}</p>` : ''}</div><button type="button" class="plan-weg" data-akt="planweg" data-id="${g.id}" aria-label="Geplanten Dienst am ${datum(g.t)} entfernen">${sym('Loeschen', 22)}</button></div></div></div>${notiz ? `<p class="plan-notiz klein">${sym('Ort', 20)}<span>${esc(notiz.text)}</span></p>` : ''}</article>`;
   }
   function planinfo() {
@@ -1663,6 +1663,12 @@
   const tachoListe = () => [...daten.km.tacho].sort((a, b) => a.t - b.t);
   const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   // Strecke zu einem Unternehmen: gleicher Name (auch mit Einsatzort dahinter), sonst ein eindeutiger Teil des Namens
+  // Losfahren: Beginn minus halbe Fahrzeit (die Strecke steht für hin und zurück) minus 10 bis 15 Minuten Puffer: auf volle 5 Minuten abgerundet. Ohne Fahrzeit: null
+  function losfahren(name, ort, beginn) {
+    const s = streckeZu(name, ort); if (beginn === null || !s || !(s.min > 0)) return null;
+    const fahrt = Math.ceil(s.min / 2), m = Math.floor((beginn - fahrt - 10) / 5) * 5, t = (m + 1440) % 1440;
+    return { m, fahrt, puffer: beginn - fahrt - m, um: `${zwei(Math.floor(t / 60))}:${zwei(t % 60)}` };
+  }
   function streckeZu(name, ort = '') {
     const n = nk(name), n2 = nk(name + ' ' + ort), l = daten.km.strecken; if (!n) return null;
     const namen = s => [s.name, ...s.namen].map(nk).filter(Boolean);
@@ -2043,7 +2049,7 @@
       ${zeile('mitteilungen', 'Mitteilung', 'Mitteilungen', 'Jeden Montag: Sind noch Zettel offen?')}
       ${zeile('kilometer', 'Dienstwagen', 'Dienstwagen-Kilometer', s && s.anteil !== null ? `${bereich(s.farbe).replace(/^./, c => c.toUpperCase())}${s.tage ? `, privat ${kmText(Math.max(0, s.rest), 0)}&nbsp;km frei` : ''}` : s ? 'Übernahme ist eingetragen' : 'Arbeit und Privat im Blick')}
       ${zeile('sicherung', 'Sichern', 'Sicherung', daten.gesichert ? 'Zuletzt am ' + datum(daten.gesichert) : 'Du hast noch keine Sicherung')}</div></div>
-      <div class="einr-gruppe">${abschnitt('Farbe der App')}${farbkarte()}<div class="zeile himmelwahl"><span class="rund">${sym('Uhrzeit')}</span><span class="mitte" id="himmelname"><span class="stark block">Himmel nach Uhrzeit</span><span class="klein leise block">Oben morgens rosa, tags blau, abends lila, nachts dunkel</span></span><button type="button" class="schalter" role="switch" aria-checked="${himmelAn()}" aria-labelledby="himmelname" data-akt="himmel"></button></div></div>
+      <div class="einr-gruppe">${abschnitt('Farbe der App')}${farbkarte()}<div class="zeile himmelwahl"><span class="rund">${sym('Uhrzeit')}</span><span class="mitte" id="himmelname"><span class="stark block">Himmel nach Uhrzeit</span><span class="klein leise block">Wechselt langsam, mit Sonnenauf- und -untergang</span></span><button type="button" class="schalter" role="switch" aria-checked="${himmelAn()}" aria-labelledby="himmelname" data-akt="himmel"></button></div></div>
       <div class="einr-gruppe">${abschnitt('Hilfe')}<div class="einr-liste">${zeile('anleitung', 'Hilfe', 'Anleitung', 'So funktioniert die App')}${zeile('updateSuchen', 'Neu-laden', 'Nach Update suchen', 'App-Version ' + APP_VERSION, '')}</div></div>
       <p class="leise einr-schluss">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teil oder sichere fertige PDFs deshalb gleich.</p></div>`;
   }
@@ -2721,14 +2727,20 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
   const uhrMin = s => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
   function grussInnen() {
     const h = heute(), d = new Date(), nun = d.getHours() * 60 + d.getMinutes();
-    const dienste = [], nimm = (t, ab, wo, plan) => { const a = uhrMin(t.von), b = uhrMin(t.bis); if (a === null || b === null) return; dienste.push({ s: a + ab * 1440, e: b + (b <= a ? 1440 : 0) + ab * 1440, wo, von: t.von, bis: t.bis, heute: !ab, t, plan }); };
-    for (const [t0, ab] of [[h, 0], [h - TAG, -1]]) { const mo = montag(t0), i = (t0 - mo) / TAG; for (const z of daten.zettel) if (z.mo === mo && z.tage[i]) nimm(z.tage[i], ab, z.kunde.trim()); for (const g of daten.geplant) if (g.t === t0 && !planErledigt(g)) nimm(g, ab, (g.kunde || '').trim(), true); }
+    const dienste = [], nimm = (t, ab, wo, ort, plan) => { const a = uhrMin(t.von), b = uhrMin(t.bis); if (a === null || b === null) return; dienste.push({ s: a + ab * 1440, e: b + (b <= a ? 1440 : 0) + ab * 1440, wo, ort, von: t.von, bis: t.bis, heute: !ab, t, plan }); };
+    for (const [t0, ab] of [[h, 0], [h - TAG, -1]]) { const mo = montag(t0), i = (t0 - mo) / TAG; for (const z of daten.zettel) if (z.mo === mo && z.tage[i]) nimm(z.tage[i], ab, z.kunde.trim(), z.ort || ''); for (const g of daten.geplant) if (g.t === t0 && !planErledigt(g)) nimm(g, ab, (g.kunde || '').trim(), g.ort || '', true); }
     const jetzt = dienste.find(x => x.s <= nun && nun < x.e), heuteL = dienste.filter(x => x.heute).sort((a, b) => a.s - b.s), g = grundAm(h), vorbei = heuteL.every(x => x.e <= nun);
     const notizDa = new Set(), karte = x => {
       const laeuft = x === jetzt, rest = x.e - nun, p = Math.round((nun - x.s) / (x.e - x.s) * 100), noch = `noch ${Math.floor(rest / 60)}:${zwei(rest % 60)} Std.`, r = x.e <= nun && !x.plan ? rechne(x.t) : null;
       const n = x.e > nun ? notizZu(x.wo) : null, notiz = n && !notizDa.has(n.name) ? n : null; if (notiz) notizDa.add(notiz.name);
-      return `<div class="heutekarte ohne-u" ${u(x.wo)}><div class="heute-kopf">${kz(x.wo, 48, x.plan ? 'geplant' : '')}<h2><span class="titel">${x.heute ? 'Heute' : 'Seit gestern'} ${esc(x.von)} – ${esc(x.bis)}&nbsp;Uhr</span>${x.wo ? 'bei ' + esc(x.wo) : ''}</h2></div>${laeuft ? `<div class="heute-lauf"><div class="balken" role="progressbar" aria-label="Läuft gerade, Dienst geschafft" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${noch}"><i style="width:${p}%"></i></div><span class="stark">${noch.replace(' Std', '&nbsp;Std')}</span></div>` : ''}${x.e <= nun ? `<p class="heute-fertig"><span class="marke">${sym('Erledigt', 18)}${vorbei ? 'Feierabend' : 'Vorbei'}</span>${r && r.min && !r.fehler ? `<span class="stark">${std(r.min)}&nbsp;Std. gearbeitet</span>` : ''}</p>` : ''}${x.e > nun && adresseVon(x.wo) ? `<a class="k heute-waze" ${wazeZiel(adresseVon(x.wo))}>${sym('Route', 22)}Route mit Waze</a>` : ''}${notiz ? `<button type="button" class="heute-notiz klein" data-akt="firma" data-name="${esc(notiz.name)}" aria-label="Notiz zu ${esc(notiz.name)}: ${esc(notiz.text)}">${sym('Ort', 20)}<span>${esc(notiz.text)}</span></button>` : ''}</div>`;
+      return `<div class="heutekarte ohne-u" ${u(x.wo)}><div class="heute-kopf">${kz(x.wo, 48, x.plan ? 'geplant' : '')}<h2><span class="titel">${x.heute ? 'Heute' : 'Seit gestern'} ${esc(x.von)} – ${esc(x.bis)}&nbsp;Uhr</span>${x.wo ? 'bei ' + esc(x.wo) : ''}</h2></div>${losZeile(x)}${laeuft ? `<div class="heute-lauf"><div class="balken" role="progressbar" aria-label="Läuft gerade, Dienst geschafft" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${noch}"><i style="width:${p}%"></i></div><span class="stark">${noch.replace(' Std', '&nbsp;Std')}</span></div>` : ''}${x.e <= nun ? `<p class="heute-fertig"><span class="marke">${sym('Erledigt', 18)}${vorbei ? 'Feierabend' : 'Vorbei'}</span>${r && r.min && !r.fehler ? `<span class="stark">${std(r.min)}&nbsp;Std. gearbeitet</span>` : ''}</p>` : ''}${x.e > nun && adresseVon(x.wo) ? `<a class="k heute-waze" ${wazeZiel(adresseVon(x.wo))}>${sym('Route', 22)}Route mit Waze</a>` : ''}${notiz ? `<button type="button" class="heute-notiz klein" data-akt="firma" data-name="${esc(notiz.name)}" aria-label="Notiz zu ${esc(notiz.name)}: ${esc(notiz.text)}">${sym('Ort', 20)}<span>${esc(notiz.text)}</span></button>` : ''}</div>`;
     };
+    // Vor dem Dienst: wann es losgehen muss
+    function losZeile(x) {
+      const l = nun < x.s ? losfahren(x.wo, x.ort, x.s) : null; if (!l) return '';
+      const dauer = m => m < 60 ? `${m}&nbsp;Min.` : `${Math.floor(m / 60)}:${zwei(m % 60)}&nbsp;Std.`, jetztLos = nun >= l.m;
+      return `<div class="heute-los${jetztLos ? ' jetztlos' : ''}">${sym('Uhrzeit', 24)}<span class="mitte"><span class="stark block">${jetztLos ? 'Jetzt losfahren' : `Losfahren um ${l.um}&nbsp;Uhr`}</span><span class="klein block">${jetztLos ? `${l.fahrt}&nbsp;Min. Fahrt` : `${l.fahrt}&nbsp;Min. Fahrt + ${l.puffer}&nbsp;Min. Puffer`}</span></span><span class="stark">${jetztLos ? `noch ${dauer(x.s - nun)}` : `in ${dauer(l.m - nun)}`}</span></div>`;
+    }
     const ruhig = (zeichen, titel, text) => `<div class="karte heute-kopf"><span class="rund">${sym(zeichen, 26)}</span><div><h2 class="titel">${titel}</h2>${text ? `<p>${text}</p>` : ''}</div></div>`;
     const zaehlt = g ? freiMin(montag(h), (h - montag(h)) / TAG) : 0;
     return (jetzt && !jetzt.heute ? karte(jetzt) : '') + (heuteL.length ? heuteL.map(karte).join('')
@@ -2759,17 +2771,15 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
   // Farbe der App
   const FARBWAHL = [['blau', 'Blau', '#2457D6', '#86A8F5'], ['gruen', 'Grün', '#0F7550', '#66C499'], ['lila', 'Lila', '#6540CC', '#AE97F5'], ['koralle', 'Koralle', '#B5371F', '#F0927D']]; // Schlüssel, Name, Hauptfarbe hell und dunkel
   const FARBGRUND = { '': ['#C9DBFD', '#172B5E'], gruen: ['#C3E6D2', '#103B2C'], lila: ['#DACFFA', '#2D2163'], koralle: ['#FBD3C7', '#4E2119'] };
-  const HIMMEL = { morgen: ['#FFD6CF', '#3B2445'], tag: ['#B9D6FF', '#15316B'], abend: ['#CFC0F8', '#2A1F5C'], nacht: ['#111C48', '#080E26'] };
-  const himmelJetzt = (h = new Date().getHours()) => h < 5 || h >= 21 ? 'nacht' : h < 9 ? 'morgen' : h < 17 ? 'tag' : 'abend';
-  const himmelAn = () => { try { return localStorage.getItem('sz.himmel') !== 'aus'; } catch (e) { return true; } };
-  function setzeHimmel() { if (!himmelAn()) { delete document.documentElement.dataset.himmel; return; } const h = himmelJetzt(); document.documentElement.dataset.himmel = h; document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = HIMMEL[h][/dark/.test(m.media) ? 1 : 0]; }); }
+  const himmelAn = Himmel.an, setzeHimmel = Himmel.setze; // siehe himmel.js
   function setzeFarbe() {
     const f = FARBGRUND[daten.farbe] ? daten.farbe : ''; if (f) document.documentElement.dataset.farbe = f; else delete document.documentElement.dataset.farbe;
     document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = FARBGRUND[f][/dark/.test(m.media) ? 1 : 0]; });
   }
   // Vier Farben zur Auswahl, jede zeigt sich hell oder dunkel so wie später die App
   const farbkarte = () => { const jetzt = daten.farbe && FARBGRUND[daten.farbe] ? daten.farbe : 'blau'; return `<div class="M-rahmen"><div class="M-farben" role="group" aria-label="Farbe wählen">${FARBWAHL.map(([k, n, h, d]) => { const [gh, gd] = FARBGRUND[k === 'blau' ? '' : k]; return `<button type="button" class="M-farbe" data-akt="farbe" data-f="${k}" aria-pressed="${k === jetzt}" style="--fh:${h};--fd:${d};--gh:${gh};--gd:${gd}"><span class="einr-probe" aria-hidden="true"><i>${k === jetzt ? sym('Erledigt') : ''}</i></span>${n}</button>`; }).join('')}</div></div>`; };
-  setzeFarbe(); setzeHimmel(); setInterval(setzeHimmel, 60000);
+  setzeFarbe(); setzeHimmel(); setInterval(() => { if (!document.hidden) setzeHimmel(); }, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setzeHimmel(); }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setzeHimmel);
   app.addEventListener('toggle', e => { auf[e.target.dataset.auf] = e.target.open; }, true);
   app.addEventListener('click', e => {
     const s = e.target.closest('summary'); if (s && e.target.closest('button')) { e.preventDefault(); return; } if (!s || !bewegung()) return; // Knopf in der Überschrift („i“) klappt nicht auf und zu
