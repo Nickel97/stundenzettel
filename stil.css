@@ -1508,6 +1508,8 @@ body.sz:has(#app > .fest > .k-gross + .k) #meldung { bottom: calc(max(20px, env(
 .sz .P-felder .P-paar { margin-top: 0; }
 .sz .P-felder .feld-kasten { background: var(--blatt); }
 
+.sz .U-alle { margin-top: 12px; }
+
 /* ---------- jahr ---------- */
 /* Jahr und „Abrechnung prüfen“. Bausteine I-*, H-* und K-zwoelf stehen in den Grundlagen. */
 .sz .J-breit { width: 100%; } .sz .J-luft { margin-top: 14px; } .sz .J-abstand { margin-top: 26px; }
@@ -1684,7 +1686,6 @@ body.sz:has(#app > .fest > .k-gross + .k) #meldung { bottom: calc(max(20px, env(
 .sz .wagenrechnung > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; }
 .sz .wagenrechnung dd { flex: none; margin: 0; }
 .sz .wagenrechnung > .summe { margin-top: 6px; padding-top: 14px; border-top: 3px solid var(--mulde); font-weight: 700; }
-.sz .wagenhoechst > .ende { padding-right: 4px; }
 .sz .wagenleer { padding: 10px 0 14px; }
 .sz .zeile-frei + .wagenliste { margin-top: 8px; }
 /* Klappen und Fahrten */
@@ -1731,6 +1732,8 @@ body.sz:has(#app > .fest > .k-gross + .k) #meldung { bottom: calc(max(20px, env(
 .sz .wagenmonat .G-paar { margin-top: 12px; padding-top: 12px; border-top: 2px solid var(--linie); }
 .sz .wagenzahl input::placeholder { color: var(--matt); font-weight: 500; }
 
+.sz .wagenweg { margin-top: 8px; } .sz .W-innen > .wagenrechnung { padding: 4px 0; background: none; }
+
 /* ---------- woche ---------- */
 /* Kleine Kopfzeile beim Scrollen (Woche, Monat, Jahr): Der Kopf behält seine Höhe, nur das Gemalte wird schmaler. So ruckelt nichts. */
 .sz .kopf { background: none; }
@@ -1765,12 +1768,12 @@ html.gerollt .sz .kopf > * { opacity: 0; visibility: hidden; }
 
 /* Wochenbild: sieben Spuren mit Tageslicht, darauf die Dienste */
 .sz .wochenbild { position: relative; margin-top: 14px; padding-left: 24px; }
-.sz .wochenbild .skala { position: absolute; left: 0; top: 26px; height: 192px; width: 22px; color: var(--leise); font-size: calc(13 * var(--p)); line-height: calc(16 * var(--p)); font-weight: 500; }
+.sz .wochenbild .skala { position: absolute; left: 0; top: 46px; height: 192px; width: 22px; color: var(--leise); font-size: calc(13 * var(--p)); line-height: calc(16 * var(--p)); font-weight: 500; }
 .sz .wochenbild .skala span { position: absolute; left: 0; }
 .sz .wochenbild .spalten { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
 .sz .wochenbild .spalte { min-width: 0; text-align: center; font-size: calc(15 * var(--p)); --s-frueh: var(--frueh); --s-tag: var(--tag); --s-abend: var(--abend); --s-nacht: var(--nacht); }
 .sz .wochenbild .spalte.heute { --s-frueh: var(--tag); --s-tag: var(--tag-heute); }
-.sz .wochenbild .wt { display: block; width: 34px; height: 22px; margin: 0 auto 4px; border-radius: 11px; line-height: 22px; font-weight: 600; }
+.sz .wochenbild .wt { display: block; width: 34px; height: 22px; margin: 0 auto 1px; border-radius: 11px; line-height: 22px; font-weight: 600; }
 .sz .wochenbild .sonntag .wt { box-shadow: inset 0 0 0 2px var(--tinte); font-weight: 700; }
 .sz .wochenbild .heute .wt { background: var(--tinte); color: var(--feld); font-weight: 700; }
 .sz .wochenbild .heute.sonntag .wt { box-shadow: 0 0 0 2px var(--feld), 0 0 0 4px var(--tinte); }
@@ -1854,9 +1857,9 @@ html.gerollt .sz .kopf > * { opacity: 0; visibility: hidden; }
 /* Geplante Dienste */
 .sz .plan-kopf { display: flex; gap: 14px; } .sz .plan-kopf > div { flex: 1; min-width: 0; } .sz .plan-kopf h3 { flex-wrap: wrap; } .sz .plan-std { font-size: calc(17 * var(--p)); }
 .sz .plankarte p.klein { margin-top: 2px; } .sz .plankarte p.plan-notiz { margin-top: 10px; display: flex; gap: 6px; } .sz .plan-notiz span { min-width: 0; overflow-wrap: anywhere; }
-.sz .plan-knoepfe { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-.sz .plan-knoepfe .k-weich { flex: 1 1 auto; padding: 6px 12px; } .sz .plan-knoepfe .k-leer { padding: 0 14px; }
-.sz .plan-knoepfe:not(:has(.k-weich)) { margin: 2px -4px -10px; }
+.sz .plankarte { padding-block: 14px; }
+.sz .plan-unten { display: flex; align-items: flex-end; gap: 8px; } .sz .plan-unten > div { flex: 1; min-width: 0; }
+.sz .plan-weg { flex: none; width: 44px; height: 44px; margin: -6px -12px -8px 0; display: grid; place-items: center; border-radius: 22px; color: var(--leise); }
 
 /* Nicht gearbeitet? */
 .sz .nichtda { margin-top: 30px; }
@@ -1873,6 +1876,8 @@ html.gerollt .sz .kopf > * { opacity: 0; visibility: hidden; }
 .sz .aufstellung .festknopf { background: var(--feld); padding: 6px 14px; } .sz .aufstellung .festweg { width: 44px; height: 44px; margin: 0 -8px 0 -6px; background: none; color: var(--leise); }
 .sz .aufstellung .festinfo { min-height: 0; padding: 2px 0 8px 32px; color: var(--leise); }
 .sz .aufstellung li:has(.festknopf) { min-height: 54px; }
+
+.sz .wochenbild .tagdatum { display: block; height: 18px; margin-bottom: 5px; line-height: 18px; font-size: calc(14 * var(--p)); font-weight: 500; color: var(--leise); } .sz .wochenbild .heute .tagdatum { font-weight: 700; color: var(--tinte); }
 
 /* ---------- zettel ---------- */
 /* Kopf und Kunde */

@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 48; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 49; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -689,7 +689,7 @@
     const lage = m => (m - a) / (b - a) * 100, schritt = b - a > 960 ? 360 : b - a > 720 ? 240 : 180, linien = [];
     for (let m = a; m <= b; m += schritt) linien.push(m);
     const geplant = d => d.g.reduce((x, e) => x + e.r.min, 0);
-    const worte = d => d.n + (d.fest ? ` (${d.fest})` : '') + (d.grund && !d.min ? ` ${GRUND[d.grund][0]}${d.frei ? `, zählt ${std(d.frei)} Stunden` : ''}` : ` ${std(d.min)} Stunden`) + (geplant(d) ? `, geplant ${std(geplant(d))} Stunden` : '');
+    const worte = d => `${d.n}, ${new Date(d.t).getUTCDate()}.` + (d.fest ? ` (${d.fest})` : '') + (d.grund && !d.min ? ` ${GRUND[d.grund][0]}${d.frei ? `, zählt ${std(d.frei)} Stunden` : ''}` : ` ${std(d.min)} Stunden`) + (geplant(d) ? `, geplant ${std(geplant(d))} Stunden` : '');
     // Nacht: Ist ein Nachtzuschlag eingetragen und liegt ein Dienst darin, zeigt der dunkle Streifen genau diese Stunden, sonst nur die Tageszeit (20 bis 5 Uhr)
     const ln = daten.lohn, nv = min(ln.nv) ?? 1380, nb = min(ln.nb) ?? 360, drin = (u, v, e) => v < e ? u >= v && u < e : v > e && (u >= v || u < e);
     let nz = false; if (zahl(ln.na) > 0) for (const d of tage) for (const [, e] of d.s) if (e.von !== undefined) for (let m = e.von; m < e.bis && !nz; m++) nz = drin(m % 1440, nv, nb) && !e.teile.some(p => m >= p[0] && m < p[1]);
@@ -707,7 +707,7 @@
       const schicht = d.s.filter(e => e[1].von !== undefined).map(([z, e]) => bloecke(z, e, '')).join('') + d.g.filter(e => e.r.von !== undefined).map(e => bloecke(e.x, e.r, ' geplant')).join('');
       const zeichen = schicht ? '' : d.nach ? 'Einlesen' : d.grund ? wochensym[d.grund] : d.fest ? 'Feiertag' : '', gm = geplant(d), h = d.t === heute();
       const wert = d.min ? `<b>${std(d.min)}</b>` : d.frei ? `<b>${std(d.frei)}</b>` : gm ? `+${std(gm)}` : ['frei', 'ausgleich'].includes(d.grund) || festfrei(d.t) ? 'frei' : '–';
-      return `<div class="spalte${h ? ' heute' : ''}${d.i === 6 || d.fest ? ' sonntag' : ''}"><span class="wt">${d.n.slice(0, 2)}</span><div class="spur"><div class="licht" style="${himmel}">${schicht}${zeichen ? `<span class="zeichen">${sym(zeichen, 26)}</span>` : ''}</div>${h && nun >= a && nun <= b ? `<i class="jetzt" data-a="${a}" data-b="${b}" style="top:${lage(nun).toFixed(2)}%"></i>` : ''}</div><span class="wert">${wert}</span></div>`;
+      return `<div class="spalte${h ? ' heute' : ''}${d.i === 6 || d.fest ? ' sonntag' : ''}"><span class="wt">${d.n.slice(0, 2)}</span><span class="tagdatum">${new Date(d.t).getUTCDate()}.</span><div class="spur"><div class="licht" style="${himmel}">${schicht}${zeichen ? `<span class="zeichen">${sym(zeichen, 26)}</span>` : ''}</div>${h && nun >= a && nun <= b ? `<i class="jetzt" data-a="${a}" data-b="${b}" style="top:${lage(nun).toFixed(2)}%"></i>` : ''}</div><span class="wert">${wert}</span></div>`;
     };
     const da = tage.some(d => d.s.some(e => e[1].von !== undefined)), plan = tage.some(d => d.g.length), feier = tage.some(d => d.fest);
     return `<div class="wochenbild" role="img" aria-label="${tage.map(worte).join(', ')}"><div class="skala">${linien.map(m => `<span style="top:${lage(m).toFixed(2)}%;transform:translateY(${lage(m) < 4 ? 0 : lage(m) > 96 ? -100 : -50}%)">${m / 60 % 24}</span>`).join('')}</div><div class="spalten">${tage.map(spalte).join('')}</div>
@@ -1161,6 +1161,11 @@
   // Stand eines Zettels für die Liste: [Farbe, Symbol, Text]
   const zettelstand = z => z.geteilt ? ['gut', 'Erledigt', 'Fertig'] : z.abgegeben ? ['gut', 'Erledigt', 'Abgegeben'] : bereit(z) ? ['', 'Verschicken', 'PDF verschicken'] : problem(z) ? ['achtung', 'Ansehen', 'Unvollständig'] : ['achtung', 'Unterschrift', z.sigK ? 'Deine Unterschrift fehlt' : 'Unterschrift fehlt'];
   const zettelzeile = z => { const [ton, zeichen, text] = zettelstand(z); return `<button type="button" class="zeile zeile-frei U-zettel" data-akt="oeffne" data-id="${z.id}"><span class="U-kw"><span>KW</span><b>${kw(z.mo).nr}</b></span><span class="mitte U-mitte"><span class="U-zz"><span><span class="stark U-zeitraum">${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}</span><span class="klein U-stand ${ton}">${sym(zeichen, 20)}${text}</span></span><span class="stark U-zeitraum">${std(summe(z))}&nbsp;Std.</span></span></span>${sym('Weiter', 22)}</button>`; };
+  // Lange Listen kürzen: die letzten fünf und alles, was noch nicht fertig ist
+  function zettelliste(f) {
+    const kurzL = f.zettel.filter((z, i) => i < 5 || zettelstand(z)[0] !== 'gut'), weg = f.zettel.length - kurzL.length, lang = auf['zettel' + f.name];
+    return weg < 2 ? f.zettel.map(zettelzeile).join('') : `${(lang ? f.zettel : kurzL).map(zettelzeile).join('')}<button type="button" class="k k-weich k-gross U-alle" data-akt="allezettel" aria-expanded="${!!lang}">${lang ? 'Weniger anzeigen' : `Alle ${f.zettel.length} anzeigen`}</button>`;
+  }
   const infofeld = (name, feld) => `<div class="feld"><label><span class="feld-name">${name}</span><span class="feld-kasten">${feld}</span></label></div>`;
   function vFirma() {
     const f = firma(), i = f.info, ton = `U-farbe ohne-u" ${u(f.name)}`;
@@ -1174,7 +1179,7 @@
       ${infofeld('Telefon', `<input type="tel" data-info="tel" value="${esc(i.tel)}" autocomplete="off">`)}
       ${infofeld('Treffpunkt und Notizen', `<textarea data-info="treff" rows="4" maxlength="1000" placeholder="Parkplatz, Eingang, Station, Umkleide …">${esc(i.treff)}</textarea>`)}</div>
       <p class="klein leise U-unter">Die Notiz siehst du am Tag des Dienstes in der Woche und bei geplanten Diensten. Bitte keine Türcodes und nichts über Patienten eintragen.</p>
-      ${f.zettel.length ? `${abschnitt('Alle Zettel')}${f.zettel.map(zettelzeile).join('')}` : ''}</div>
+      ${f.zettel.length ? `${abschnitt('Stundenzettel')}${zettelliste(f)}` : ''}</div>
       <div class="fest" id="firmenroute">${firmenroute(f)}</div>`;
   }
 
@@ -1554,7 +1559,7 @@
   function planKarte(g) {
     const r = rechne(planTag(g)), mo = montag(g.t), zs = zuschlagEuro(mo, (g.t - mo) / TAG, planTag(g));
     const notiz = notizZu(g.kunde), mehr = [zs ? zuschlagText(zs).replace(' €', '&nbsp;€') : '', kmMarke(g.t, g.kunde, g.ort)].filter(Boolean).join(' · ');
-    return `<article class="karte plankarte"><div class="plan-kopf">${kz(g.kunde, 56, 'geplant')}<div><h3 class="kartentitel zwischen"><span>${tagkurz(g.t).slice(0, 3)}${datum(g.t)}</span><span class="plan-std">${std(r.min)}&nbsp;Std.</span></h3><p class="name">${esc(g.kunde)}</p><p>${g.von} – ${g.bis}&nbsp;Uhr</p>${mehr ? `<p class="klein leise">${mehr}</p>` : ''}</div></div>${notiz ? `<p class="plan-notiz klein">${sym('Ort', 20)}<span>${esc(notiz.text)}</span></p>` : ''}<div class="plan-knoepfe"><button type="button" class="k k-leer" data-akt="planweg" data-id="${g.id}">Entfernen</button></div></article>`;
+    return `<article class="karte plankarte"><div class="plan-kopf">${kz(g.kunde, 48, 'geplant')}<div><h3 class="kartentitel zwischen"><span>${tagkurz(g.t).slice(0, 3)}${datum(g.t)}</span><span class="plan-std">${std(r.min)}&nbsp;Std.</span></h3><p class="name">${esc(g.kunde)}</p><div class="plan-unten"><div><p>${g.von} – ${g.bis}&nbsp;Uhr</p>${mehr ? `<p class="klein leise">${mehr}</p>` : ''}</div><button type="button" class="plan-weg" data-akt="planweg" data-id="${g.id}" aria-label="Geplanten Dienst am ${datum(g.t)} entfernen">${sym('Loeschen', 22)}</button></div></div></div>${notiz ? `<p class="plan-notiz klein">${sym('Ort', 20)}<span>${esc(notiz.text)}</span></p>` : ''}</article>`;
   }
   function planinfo() {
     const a = ansicht; if (!a.von || !a.bis) return `<span class="leise">${(a.kunde || '').trim() ? 'Trag noch Beginn und Ende ein.' : 'Wähl ein Unternehmen und trag die Zeit ein.'}</span>`; const t = planTag(a), r = rechne(t); if (r.fehler) return '';
@@ -1915,11 +1920,9 @@
     const drei = (oben1, wert, unten1, rot = '') => `<div><p class="klein">${oben1}</p><p class="kartentitel ${rot}">${wert}</p><p class="klein leise">${unten1}</p></div>`;
     const stand = `${s.anteil === null ? '' : `<h2 class="titel wagentitel">Arbeit und privat</h2>${tachoBild(s)}`}
       <div class="wagenstand"><div><p class="stark">Tachostand</p><p class="klein leise">am ${datum(s.z.t)}</p></div>${zaehlwerk(s.z.km)}</div>
-      ${s.anteil === null ? '<div class="karte">Sobald du einen zweiten Tachostand einträgst, rechnet die App Arbeit und Privat aus.</div>' : `<div class="W-drei">${drei('Gefahren', `${kmText(s.gefahren, 0)}&nbsp;km`, `seit ${jahrGleich ? kurz(s.a.t) : seit}`)}${drei('Arbeit', km(s.arbeit), prozent(s.anteil))}${drei('Privat', km(s.privat), prozent(100 - s.anteil), s.privat > s.arbeit ? 'W-rot' : '')}</div>${tank(s)}`}`;
+      ${s.anteil === null ? '<div class="karte">Sobald du einen zweiten Tachostand einträgst, rechnet die App Arbeit und Privat aus.</div>' : `<div class="W-drei">${drei('Gefahren', `${kmText(s.gefahren, 0)}&nbsp;km`, `seit ${jahrGleich ? kurz(s.a.t) : seit}`)}${drei('Arbeit', km(s.arbeit), prozent(s.anteil))}${drei('Privat', km(s.privat), prozent(100 - s.anteil), s.privat > s.arbeit ? 'W-rot' : '')}</div>`}`;
     const rechen = (n, unten, wert, art = '') => `<div class="${art}"><dt>${n}${unten ? `<span class="klein leise block">${unten}</span>` : ''}</dt><dd class="stark">${wert}</dd></div>`;
-    const vorschau = s.tage ? `${erklaer(`Bis ${datum(s.ende)}`, 'Privat darfst du höchstens so viel fahren wie für die Arbeit. Frei ist also: Arbeit minus privat.</p><p>Deine geplanten Dienste sind schon mitgezählt. Fällt einer aus, wird es weniger.')}
-      <dl class="karte wagenrechnung">${rechen('Arbeit bis heute', s.danach ? `davon ${km(s.danach)} seit dem letzten Tachostand` : '', km(s.arbeit + s.danach))}${rechen('+ Geplante Dienste', s.plan.length ? `${anzahl(s.plan.length, 'Dienst', 'Dienste')}${s.plan.some(e => e.km === null) ? ', bei manchen fehlt die Strecke' : ''}` : 'Noch nichts geplant', km(s.plankm))}${rechen('− Privat', s.privat < -.05 ? 'Der Tacho zeigt weniger als deine Arbeitswege' : '', km(s.privat).replace(/^-/, '−'))}${rechen(drueber ? '= Zu viel privat' : '= Privat noch frei', '', drueber ? km(-s.rest) : kmText(s.rest, 0) + '&nbsp;km', drueber ? 'summe W-rot' : 'summe')}</dl>
-      <div class="zeile wagenhoechst"><span class="rund">${sym('Tacho')}</span><span class="mitte"><span class="stark block">Höchster Tachostand</span><span class="klein leise block">am ${datum(s.ende)}</span></span><span class="ende stark">${tachoText(Math.floor(s.maxTacho))}&nbsp;km</span></div>` : '';
+    const vorschau = s.tage ? `<div class="wagenliste wagenweg">${wagenklappe('wagenbis', 'Info', 'So rechnet die App', `Arbeit minus privat, bis ${datum(s.ende)}`, `<dl class="karte wagenrechnung">${rechen('Arbeit bis heute', s.danach ? `davon ${km(s.danach)} seit dem letzten Tachostand` : '', km(s.arbeit + s.danach))}${rechen('+ Geplante Dienste', s.plan.length ? `${anzahl(s.plan.length, 'Dienst', 'Dienste')}${s.plan.some(e => e.km === null) ? ', bei manchen fehlt die Strecke' : ''}` : 'Noch nichts geplant', km(s.plankm))}${rechen('− Privat', s.privat < -.05 ? 'Der Tacho zeigt weniger als deine Arbeitswege' : '', km(s.privat).replace(/^-/, '−'))}${rechen(drueber ? '= Zu viel privat' : '= Privat noch frei', '', drueber ? km(-s.rest) : kmText(s.rest, 0) + '&nbsp;km', drueber ? 'summe W-rot' : 'summe')}</dl><p>Privat darfst du höchstens so viel fahren wie für die Arbeit. Deine geplanten Dienste sind schon mitgezählt. Fällt einer aus, wird es weniger.</p>`)}</div>` : '';
     // Strecken
     const strecken = `${abschnitt('Strecken', `<button type="button" class="k k-weich k-klein" data-akt="strecke">${sym('Plus', 22)}Hinzufügen</button>`)}<p class="klein leise">Von zu Hause hin und zurück</p>
       ${k.strecken.length ? [...k.strecken].sort((x, y) => x.name.localeCompare(y.name, 'de')).map(x => `<button type="button" class="zeile zeile-frei" data-akt="strecke" data-id="${esc(x.id)}">${kz(x.name)}<span class="mitte rahmen-name"><span class="stark name block">${esc(x.name)}</span><span class="klein leise block">${anzahl(zaehl(x), 'Dienst', 'Dienste')}${Number.isFinite(x.min) ? ` · ${x.min}&nbsp;Min. Fahrzeit` : ''}${x.vorl ? ' · vorläufig' : ''}${x.auto ? ' · ausgerechnet' : ''}</span></span><span class="ende stark">${km(x.km)}</span>${sym('Weiter', 22)}</button>`).join('') : '<p class="leise wagenleer">Noch keine Strecke. Trag für jedes Unternehmen einmal ein, wie weit es hin und zurück ist.</p>'}`;
@@ -2315,6 +2318,7 @@
     async kmexcel() { const s = kmStand(); if (!s || !s.f.length) { melde('Noch keine Fahrten für die Liste.'); return; } if (await ausgeben([alsTabelle(`Kilometer_${ISO(heute())}.xlsx`, kmBlaetter(s))])) melde('Excel-Liste erstellt.'); },
     tachoschnell() { if (!kmStand()) { if (ansicht.art !== 'kilometer') tu.kilometer(); } else { ansicht.tacho = true; ansicht.tk = ''; ansicht.tt = heute(); zeige(false); blattAuf(); } const e = $('[data-tacho=km]'); if (e) { if (!ansicht.tacho) e.scrollIntoView({ block: 'center' }); e.focus({ preventScroll: true }); } },
     // Erklärung im Kopf auf- und zuklappen
+    allezettel() { const k = 'zettel' + firma().name; auf[k] = !auf[k]; zeige(false); const b = $('.U-alle'); if (b) { b.focus({ preventScroll: true }); if (!auf[k]) b.scrollIntoView({ block: 'center' }); } },
     wagenhilfe(b) { const p = $('#wagenhilfe'), an = auf.wagenhilfe = !auf.wagenhilfe; b.setAttribute('aria-expanded', an); p.hidden = !an; if (an) { window.scrollTo(0, 0); document.body.scrollTop = 0; aufklappen(p); } },
     async tachospeichern() {
       const a = ansicht, km = kmZahl(a.tk), t = a.tt, l = tachoListe(), vor = l.filter(e => e.t < t).pop(), nach = l.find(e => e.t > t);
