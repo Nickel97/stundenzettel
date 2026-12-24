@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 49; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 50; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -533,6 +533,7 @@
     k.innerHTML = Array.from({ length: 48 }, (_, i) => `<i style="left:${(Math.random() * 100).toFixed(1)}%;--c:${f[i % 6]};--x:${(Math.random() * 160 - 80).toFixed(0)}px;--r:${(Math.random() * 900 - 450).toFixed(0)}deg;--d:${(1.1 + Math.random() * .5).toFixed(2)}s;animation-delay:${(Math.random() * .35).toFixed(2)}s;width:${6 + Math.round(Math.random() * 5)}px;height:${8 + Math.round(Math.random() * 7)}px${i % 3 ? '' : ';border-radius:50%'}"></i>`).join('');
     document.body.append(k); setTimeout(() => k.remove(), 2200);
   }
+  function glaenze() { const e = $('.oben-feld .zahl-gross'); if (!e || !bewegung()) return; e.classList.add('glanz'); setTimeout(() => e.classList.remove('glanz'), 2600); }
   // Wochenstunden der laufenden Woche erreicht: einmal gratulieren
   function wocheGeschafft() {
     const s = soll(woche); if (!s || woche !== montag(heute())) return;
@@ -541,7 +542,7 @@
     const min = daten.zettel.filter(z => z.mo === woche).reduce((x, z) => x + summe(z), 0) + nachWoche(woche) + freiWoche(woche);
     if (min < s) return;
     try { localStorage.setItem('sz.gefeiert', JSON.stringify([...schon, k].slice(-24))); } catch (e) { return; }
-    setTimeout(() => { konfetti(); melde(`Geschafft! Deine Stunden für KW ${kw(woche).nr} sind voll.`); }, document.documentElement.classList.contains('start') ? 1000 : 250);
+    setTimeout(() => { konfetti(); glaenze(); melde(`Geschafft! Deine Stunden für KW ${kw(woche).nr} sind voll.`); }, document.documentElement.classList.contains('start') ? 1000 : 250);
   }  // Monatsstunden im laufenden Monat erreicht: einmal gratulieren
   function monatGeschafft() {
     const w = wochenstd(); if (!w) return;
@@ -672,7 +673,7 @@
   function kopf(name, rechts = '', akt = 'firmazu', zurueckText = 'Zurück') { return `<header class="kopf-klein"><span><button type="button" class="zurueck" data-akt="${akt}">${zurueckText === 'Zurück' ? sym('Zurueck', 22) : ''}${zurueckText}</button></span><h1>${name}</h1><span>${rechts}</span></header>`; }
   // Kopf mit Pfeilen (Woche, Monat, Jahr). sprung: [Art, Wert] macht den Titel antippbar
   function kopfPfeile(name, unten, zurueck, vor, mitte = '', sprung = null) { return `<header class="kopf" data-titel="${name}"><div class="kopfwahl"><h1 class="titel" style="display:flex;align-items:center;gap:4px;line-height:calc(26 * var(--p))">${name}${sprung ? sym('Auf', 20) : ''}</h1>${unten ? `<span class="klein leise" style="display:block;font-weight:500">${unten}</span>` : ''}${sprung ? `<input type="date" class="sprung" data-sprung="${sprung[0]}" value="${sprung[1]}" aria-label="${sprung[0] === 'woche' ? 'Zu einer Woche springen' : 'Zu einem Monat springen'}">` : ''}</div><div style="display:flex;gap:8px">${mitte}<button type="button" class="k k-symbol" data-akt="${zurueck[0]}" aria-label="${zurueck[1]}">${sym('Zurueck')}</button><button type="button" class="k k-symbol" data-akt="${vor[0]}" aria-label="${vor[1]}">${sym('Weiter')}</button></div></header>`; }
-  const grosseZahl = (wert, einheit = 'Std.', id = '') => `<p style="display:flex;align-items:baseline;gap:8px;min-height:86px"><span class="zahl-gross zaehl${wert.length > 6 ? ' lang' : ''}"${id ? ` id="${id}"` : ''} style="margin-left:-4px">${wert}</span><span style="font-size:calc(26 * var(--p));font-weight:600">${einheit}</span></p>`;
+  const grosseZahl = (wert, einheit = 'Std.', id = '', dazu = '') => `<p style="display:flex;align-items:baseline;gap:8px;min-height:86px"><span class="zahl-gross zaehl${wert.length > 6 ? ' lang' : ''}"${id ? ` id="${id}"` : ''} style="margin-left:-4px">${wert}</span><span style="font-size:calc(26 * var(--p));font-weight:600">${einheit}</span>${dazu}</p>`;
   // Überschrift mit „i“: Die Erklärung klappt erst beim Antippen auf (merkt sich auf/zu über „auf“)
   function erklaer(name, text, art = '', h = 'h2') { return `<details class="erklaer ${art}" data-auf="${name}"${auf[name] ? ' open' : ''}><summary><${h} class="titel">${name}</${h}><span class="i">${sym('Info', 22)}</span><span class="nurvor">, Erklärung</span></summary><p>${text}</p></details>`; }
   const abschnitt = (name, rechts = '') => `<div class="abschnitt"><h2 class="titel">${name}</h2>${rechts}</div>`;
@@ -813,7 +814,7 @@
     const plan = offenePlaene().filter(g => montag(g.t) === woche).sort((a, b) => a.t - b.t || a.von.localeCompare(b.von));
     const planmin = plan.reduce((x, g) => x + rechne(planTag(g)).min, 0), s = soll(woche), knopf = (akt, text) => `<button type="button" class="k k-weich k-klein" data-akt="${akt}">${sym('Plus', 22)}${text}</button>`;
     return `${kopfPfeile('KW&nbsp;' + w.nr, `${kurz(woche)} – ${datum(woche + 6 * TAG)}`, ['zurueck', 'Vorige Woche'], ['vor', 'Nächste Woche'], jetzt ? '' : '<button type="button" class="k" data-akt="jetzt">Heute</button>', ['woche', ISO(woche)])}
-      <div class="oben-feld">${grosseZahl(std(min + freiWoche(woche)))}${kacheln([zielKachel(liste), planmin ? kachel(`<b class="stark zaehl">Geplant +${std(planmin)}</b>`, s ? `zusammen ${std(min + freiWoche(woche) + planmin)}` : '') : '', jetzt ? kmKachel() : ''])}
+      <div class="oben-feld">${grosseZahl(std(min + freiWoche(woche)), 'Std.', '', s && min + freiWoche(woche) >= s ? `<span class="geschafft" role="img" aria-label="Woche geschafft">${sym('Erledigt', 24)}</span>` : '')}${kacheln([zielKachel(liste), planmin ? kachel(`<b class="stark zaehl">Geplant +${std(planmin)}</b>`, s ? `zusammen ${std(min + freiWoche(woche) + planmin)}` : '') : '', jetzt ? kmKachel() : ''])}
       ${wochenbild(liste)}
       ${aufstellung(min, feste)}</div>
       <div class="blatt-unten woche">${jetzt ? grussZeile() : ''}
@@ -1328,15 +1329,17 @@
   function monatskalender(jahr, monat) {
     const tage = [...monatstage(jahr, monat).tage.values()], je = new Map(), erfasst = tage.some(e => e.da), farbig = new Map(), zeigt = { plan: false, nach: false };
     for (const z of daten.zettel) z.tage.forEach((x, i) => { if (x) { const t = z.mo + i * TAG; je.set(t, [...(je.get(t) || []), z.kunde.trim() || 'Ohne Namen']); } });
+    // Das Kürzel im Kästchen braucht es nur, wenn zwei Unternehmen im Monat dieselbe Farbe haben
+    const alleN = [...new Set([...[...je].filter(([t]) => t >= tage[0].t && t <= tage[tage.length - 1].t).flatMap(x => x[1]), ...offenePlaene().filter(p => p.t >= tage[0].t && p.t <= tage[tage.length - 1].t).map(p => p.kunde.trim() || 'Ohne Namen')])], schlicht = new Set(alleN.map(n => u(n))).size === alleN.length;
     const felder = tage.map((e, k) => {
       const i = (e.t - montag(e.t)) / TAG, namen = [...new Set(je.get(e.t) || [])], g = grundAm(e.t), nach = !namen.length && nachMin(e.t), fest = feiertag(e.t), fehlt = erfasst && !e.da && e.t < heute() && i < 5 && !fest;
       const plan = namen.length || nach ? [] : offenePlaene().filter(p => p.t === e.t), pn = [...new Set(plan.map(p => p.kunde.trim() || 'Ohne Namen'))], pm = plan.reduce((x, p) => x + rechne(planTag(p)).min, 0), da = namen.length ? namen : pn;
       for (const n of da) farbig.set(n, (farbig.get(n) || 0) + e.min + pm); if (plan.length) zeigt.plan = true; if (nach) zeigt.nach = true;
       const art = namen.length > 1 ? 'G-drei G-zwei' : namen.length ? '' : nach ? 'G-ueber' : pn.length ? 'geplant' + (pn.length > 1 ? ' G-drei' : '') : fest ? 'feiertag' : fehlt ? 'fehlt' : i > 4 ? 'wochenende' : '';
-      const zeichen = da.length ? kurzname(da[0]) : nach ? sym('Lohn', 16) : g && !festfrei(e.t) ? sym(monatSym[g], 16) : fest ? sym('Feiertag', 16) : fehlt ? sym('Ansehen', 16) : '';
+      const zeichen = da.length ? (schlicht && da.length === 1 ? '' : kurzname(da[0])) : nach ? sym('Lohn', 16) : g && !festfrei(e.t) ? sym(monatSym[g], 16) : fest ? sym('Feiertag', 16) : fehlt ? sym('Ansehen', 16) : '';
       const zahl = namen.length || nach ? (e.min ? std(e.min) : '') : pn.length ? (pm ? std(pm) : '') : e.frei ? std(e.frei) : fehlt ? 'fehlt' : '';
       const worte = [e.t === heute() && 'Heute', tagkurz(e.t), fest, ...namen, nach && NACH, ...pn.map(n => n + ', geplant'), !namen.length && g && GRUND[g][0], fehlt && !pn.length ? 'fehlt' : /\d/.test(zahl) && zahl + ' Stunden'].filter(Boolean).map(esc).join(', ');
-      return `<button type="button" data-akt="zurwoche" data-t="${e.t}"${fehlt ? ' data-frei' : ''} class="tag ${art}${da.length ? ' ohne-u' : ''}${e.t === heute() ? ' heute' : ''}" ${da.length ? u(da[0]) : ''}${k ? '' : ` style="grid-column:${i + 1}"`} aria-label="${worte}">${namen.length > 1 ? namen.slice(0, 2).map(n => `<i class="G-haelfte ohne-u" ${u(n)}></i>`).join('') : ''}<span class="oben"><span>${k + 1}</span>${zeichen}</span><span class="std">${zahl}</span>${da.length > 1 ? `<span class="G-unten" ${u(da[1])}>${kurzname(da[1])}${da.length > 2 ? ' +' + (da.length - 2) : ''}</span>` : ''}</button>`;
+      return `<button type="button" data-akt="zurwoche" data-t="${e.t}"${fehlt ? ' data-frei' : ''} class="tag ${art}${schlicht && da.length === 1 ? ' schlicht' : ''}${da.length ? ' ohne-u' : ''}${e.t === heute() ? ' heute' : ''}" ${da.length ? u(da[0]) : ''}${k ? '' : ` style="grid-column:${i + 1}"`} aria-label="${worte}">${namen.length > 1 ? namen.slice(0, 2).map(n => `<i class="G-haelfte ohne-u" ${u(n)}></i>`).join('') : ''}<span class="oben"><span>${k + 1}</span>${zeichen}</span><span class="std">${zahl}</span>${da.length > 1 ? `<span class="G-unten" ${u(da[1])}>${kurzname(da[1])}${da.length > 2 ? ' +' + (da.length - 2) : ''}</span>` : ''}</button>`;
     }).join('');
     const feste = tage.filter(e => feiertag(e.t)), leerer = !farbig.size && !zeigt.nach, l = [...[...farbig].sort((x, y) => y[1] - x[1]).map(([n]) => `<li><i class="ohne-u" ${u(n)}></i>${esc(n)}</li>`), zeigt.plan && '<li><i class="mo-plan"></i>Geplant</li>', zeigt.nach && `<li>${sym('Lohn', 16)}Aus Abrechnung</li>`,
       ...(leerer ? feste.map(e => `<li>${sym('Feiertag', 16)}${feiertag(e.t)}${e.frei ? ` zählt ${std(e.frei)} Std.` : ''}</li>`) : feste.length ? [`<li>${sym('Feiertag', 16)}Feiertag</li>`] : [])].filter(Boolean);
@@ -2040,7 +2043,7 @@
       ${zeile('mitteilungen', 'Mitteilung', 'Mitteilungen', 'Jeden Montag: Sind noch Zettel offen?')}
       ${zeile('kilometer', 'Dienstwagen', 'Dienstwagen-Kilometer', s && s.anteil !== null ? `${bereich(s.farbe).replace(/^./, c => c.toUpperCase())}${s.tage ? `, privat ${kmText(Math.max(0, s.rest), 0)}&nbsp;km frei` : ''}` : s ? 'Übernahme ist eingetragen' : 'Arbeit und Privat im Blick')}
       ${zeile('sicherung', 'Sichern', 'Sicherung', daten.gesichert ? 'Zuletzt am ' + datum(daten.gesichert) : 'Du hast noch keine Sicherung')}</div></div>
-      <div class="einr-gruppe">${abschnitt('Farbe der App')}${farbkarte()}</div>
+      <div class="einr-gruppe">${abschnitt('Farbe der App')}${farbkarte()}<div class="zeile himmelwahl"><span class="rund">${sym('Uhrzeit')}</span><span class="mitte" id="himmelname"><span class="stark block">Himmel nach Uhrzeit</span><span class="klein leise block">Oben morgens rosa, tags blau, abends lila, nachts dunkel</span></span><button type="button" class="schalter" role="switch" aria-checked="${himmelAn()}" aria-labelledby="himmelname" data-akt="himmel"></button></div></div>
       <div class="einr-gruppe">${abschnitt('Hilfe')}<div class="einr-liste">${zeile('anleitung', 'Hilfe', 'Anleitung', 'So funktioniert die App')}${zeile('updateSuchen', 'Neu-laden', 'Nach Update suchen', 'App-Version ' + APP_VERSION, '')}</div></div>
       <p class="leise einr-schluss">Alles bleibt auf diesem Gerät. Wenn du die App löschst, sind auch die Stundenzettel weg. Teil oder sichere fertige PDFs deshalb gleich.</p></div>`;
   }
@@ -2229,7 +2232,8 @@
     blattzu() { blattZu(); },
     suchen() { ansicht = { art: 'suche', q: '', zurueck: ansicht.art === 'suche' ? ansicht.zurueck : ansicht }; zeige(); const f = $('#zsuche'); if (f) f.focus(); },
     suchezu() { ansicht = ansicht.zurueck || { art: 'woche' }; zeige(); },
-    farbe(b) { const los = () => { daten.farbe = b.dataset.f === 'blau' ? '' : b.dataset.f; speichern(); setzeFarbe(); zeige(false); }; if (document.startViewTransition && bewegung()) document.startViewTransition(los); else los(); },
+    himmel(b) { try { localStorage.setItem('sz.himmel', himmelAn() ? 'aus' : 'an'); } catch (e) { return; } b.setAttribute('aria-checked', himmelAn()); setzeFarbe(); setzeHimmel(); },
+    farbe(b) { const los = () => { daten.farbe = b.dataset.f === 'blau' ? '' : b.dataset.f; speichern(); setzeFarbe(); setzeHimmel(); zeige(false); }; if (document.startViewTransition && bewegung()) document.startViewTransition(los); else los(); },
     zurueck() { woche -= 7 * TAG; blaettere(-1); }, vor() { woche += 7 * TAG; blaettere(1); }, jetzt() { const r = Math.sign(montag(heute()) - woche); woche = montag(heute()); r ? blaettere(r) : zeige(); },
     woche() { ansicht = { art: 'woche' }; zeige(); }, einrichten() { ansicht = { art: 'einrichten' }; zeige(); },
     monat() { const d = new Date(woche + 3 * TAG); ansicht = { art: 'monat', jahr: d.getUTCFullYear(), monat: d.getUTCMonth() }; zeige(); },
@@ -2755,13 +2759,17 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
   // Farbe der App
   const FARBWAHL = [['blau', 'Blau', '#2457D6', '#86A8F5'], ['gruen', 'Grün', '#0F7550', '#66C499'], ['lila', 'Lila', '#6540CC', '#AE97F5'], ['koralle', 'Koralle', '#B5371F', '#F0927D']]; // Schlüssel, Name, Hauptfarbe hell und dunkel
   const FARBGRUND = { '': ['#C9DBFD', '#172B5E'], gruen: ['#C3E6D2', '#103B2C'], lila: ['#DACFFA', '#2D2163'], koralle: ['#FBD3C7', '#4E2119'] };
+  const HIMMEL = { morgen: ['#FFD6CF', '#3B2445'], tag: ['#B9D6FF', '#15316B'], abend: ['#CFC0F8', '#2A1F5C'], nacht: ['#111C48', '#080E26'] };
+  const himmelJetzt = (h = new Date().getHours()) => h < 5 || h >= 21 ? 'nacht' : h < 9 ? 'morgen' : h < 17 ? 'tag' : 'abend';
+  const himmelAn = () => { try { return localStorage.getItem('sz.himmel') !== 'aus'; } catch (e) { return true; } };
+  function setzeHimmel() { if (!himmelAn()) { delete document.documentElement.dataset.himmel; return; } const h = himmelJetzt(); document.documentElement.dataset.himmel = h; document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = HIMMEL[h][/dark/.test(m.media) ? 1 : 0]; }); }
   function setzeFarbe() {
     const f = FARBGRUND[daten.farbe] ? daten.farbe : ''; if (f) document.documentElement.dataset.farbe = f; else delete document.documentElement.dataset.farbe;
     document.querySelectorAll('meta[name=theme-color]').forEach(m => { m.content = FARBGRUND[f][/dark/.test(m.media) ? 1 : 0]; });
   }
   // Vier Farben zur Auswahl, jede zeigt sich hell oder dunkel so wie später die App
   const farbkarte = () => { const jetzt = daten.farbe && FARBGRUND[daten.farbe] ? daten.farbe : 'blau'; return `<div class="M-rahmen"><div class="M-farben" role="group" aria-label="Farbe wählen">${FARBWAHL.map(([k, n, h, d]) => { const [gh, gd] = FARBGRUND[k === 'blau' ? '' : k]; return `<button type="button" class="M-farbe" data-akt="farbe" data-f="${k}" aria-pressed="${k === jetzt}" style="--fh:${h};--fd:${d};--gh:${gh};--gd:${gd}"><span class="einr-probe" aria-hidden="true"><i>${k === jetzt ? sym('Erledigt') : ''}</i></span>${n}</button>`; }).join('')}</div></div>`; };
-  setzeFarbe();
+  setzeFarbe(); setzeHimmel(); setInterval(setzeHimmel, 60000);
   app.addEventListener('toggle', e => { auf[e.target.dataset.auf] = e.target.open; }, true);
   app.addEventListener('click', e => {
     const s = e.target.closest('summary'); if (s && e.target.closest('button')) { e.preventDefault(); return; } if (!s || !bewegung()) return; // Knopf in der Überschrift („i“) klappt nicht auf und zu
