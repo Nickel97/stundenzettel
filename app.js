@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 51; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 52; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -823,7 +823,7 @@
       ${nachWoche(woche) ? `<div class="zeile uebernommen"><span class="rund">${sym('Einlesen')}</span><span class="mitte"><span class="stark">Aus der Abrechnung übernommen</span><span class="klein leise">${ALLE7.filter(i => nachMin(woche + i * TAG)).map(i => `${TAGE[i].slice(0, 2)} ${std(nachMin(woche + i * TAG))}`).join(', ')}&nbsp;Std.</span></span><button type="button" class="k k-leer k-klein" data-akt="nachweg">Entfernen</button></div>` : ''}
       ${liste.length ? `${abschnitt('Stundenzettel', knopf('neu', 'Neuer Zettel'))}<p class="leise unterzeile">${zu} von ${liste.length} abgeschlossen</p>${liste.map(wischkarte).join('')}`
         : `<div class="wochenleer">${BILDER.zettel}<div><h2 class="kartentitel">Noch kein Stundenzettel in dieser Woche</h2><p class="leise">Lege für jedes Unternehmen einen eigenen an.</p></div></div><button type="button" class="k ${eingerichtet ? 'k-voll' : 'k-weich'} k-gross" data-akt="neu">${sym('Plus', 22)}Neuer Zettel</button>`}
-      ${fertig.length ? `<button type="button" class="k k-voll k-gross alle" data-akt="alle">${sym('Verschicken', 22)}${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} verschicken</button>` : ''}
+      ${fertig.length ? `<button type="button" class="k k-voll k-gross alle" data-akt="alle">${sym('Verschicken', 22)}${fertig.length === 1 ? '1 unterschriebenes PDF' : fertig.length + ' unterschriebene PDFs'} verschicken</button><button type="button" class="k k-leer breit" data-akt="allevorschau">Vorher ansehen</button>` : ''}
       ${plan.length || woche + 7 * TAG > heute() ? `${abschnitt('Geplante Dienste', knopf('planen', 'Planen'))}<p class="leise unterzeile weit">${plan.length ? 'Nur Vorschau. Was zählt, trägst du selbst ein.' : 'Noch nichts geplant. Mit geplanten Diensten siehst du vorher, ob die Woche voll wird.'}</p>${plan.length ? `<div class="stapel">${plan.map(planKarte).join('')}</div>` : ''}` : ''}
       ${pruefliste()}${freieTage()}</div>`;
   }
@@ -877,7 +877,7 @@
     if (z.sigK) return kopf('Stundenzettel', weg, 'woche', woher) + `<div class="oben-feld mitpapier">${blatt(z)}</div>
       <div class="blatt-unten">${z.geteilt ? `<p class="abschluss">${sym('Info')}<span>Abgeschlossen. Die Unterschrift des Kunden steht nur noch im PDF, nicht mehr in der App.</span></p>` : ''}${schritte(z)}
       <div class="doppelt"><button type="button" class="k k-weich" data-akt="firma">${sym('Info', 22)}Infos zum Kunden</button><button type="button" class="k k-weich" data-akt="aendern">${sym('Aendern', 22)}Ändern</button></div><p class="klein leise nachsatz">Nach dem Ändern müsst ihr beide noch einmal unterschreiben.</p></div>
-      <div class="fest">${z.geteilt ? '<button type="button" class="k k-voll k-gross" data-akt="woche">Zur Woche</button>' : z.sigM ? `<p class="klein leise dateiname">${esc(dateiname(z)).replace(/_/g, '_<wbr>')}</p><button type="button" class="k k-voll k-gross" data-akt="teile">${sym('Verschicken', 22)}PDF sichern oder verschicken</button>` : `<button type="button" class="k k-voll k-gross" data-akt="ichrein">${sym('Unterschrift', 22)}Meine Unterschrift einfügen</button>`}</div>`;
+      <div class="fest">${z.geteilt ? '<button type="button" class="k k-voll k-gross" data-akt="woche">Zur Woche</button>' : z.sigM ? `<p class="klein leise dateiname">${esc(dateiname(z)).replace(/_/g, '_<wbr>')}</p><div class="v-paar"><button type="button" class="k k-weich k-gross" data-akt="vorschau">${sym('Stundenzettel', 22)}Vorschau</button><button type="button" class="k k-voll k-gross" data-akt="teile">${sym('Verschicken', 22)}Verschicken</button></div>` : `<button type="button" class="k k-voll k-gross" data-akt="ichrein">${sym('Unterschrift', 22)}Meine Unterschrift einfügen</button>`}</div>`;
 
     const namen = new Set(), bekannt = [...daten.kunden, ...daten.zettel.filter(a => a !== z && a.kunde.trim()).map(a => ({ name: a.kunde.trim(), ort: a.ort.trim() }))]
       .filter(k => { const s = k.name + '|' + k.ort; return !namen.has(s) && namen.add(s); });
@@ -899,6 +899,7 @@
       ${z.tage.map((t, i) => tagZeile(z, t, i)).join('')}<div class="zusammen"><div><p class="kartentitel">Zusammen</p><p class="klein leise">${unten}</p></div><p class="kartentitel" id="gesamt">${std(summe(z))} Std.</p></div>
       ${z.abgegeben && !z.sigM ? '' : '<h2 class="titel ueberliste mehr">Unterschriften</h2>'}<div class="sigliste">${z.sigM ? `<div class="B-unterschrift"><div class="mitte"><p class="klein"><span class="stark">Deine Unterschrift</span><span class="leise"> vom ${z.sigM.datum}</span></p><div class="sigraum"><canvas data-sig="m" aria-hidden="true"></canvas></div></div><button type="button" class="k k-leer k-klein" data-akt="ichraus" aria-label="Deine Unterschrift entfernen">Entfernen</button></div>` : z.abgegeben ? '' : `<button type="button" class="zeile" data-akt="ichrein"><span class="rund gelb">${sym('Unterschrift')}</span><span class="mitte"><span class="stark block">Deine Unterschrift fehlt</span><span class="klein leise block">${daten.sig ? 'Antippen und einfügen' : 'Einmal speichern, gilt dann immer'}</span></span>${sym('Weiter', 22)}</button>`}
       ${z.abgegeben ? '</div>' : `<button type="button" class="zeile" data-akt="kunde"><span class="rund gelb">${sym('Unterschrift')}</span><span class="mitte"><span class="stark block">Unterschrift des Kunden fehlt</span>${problem(z) ? '<span class="klein leise block">Geht, sobald alles eingetragen ist</span>' : ''}</span>${sym('Weiter', 22)}</button></div>
+      <button type="button" class="k k-leer breit" data-akt="vorschau">PDF-Vorschau ansehen</button>
       <button type="button" class="k k-leer breit" data-akt="teile">Ohne Kundenunterschrift als PDF teilen</button>
       <button type="button" class="k k-leer breit" data-akt="abgegeben">Schon abgegeben, keine Unterschrift nötig</button>`}</div>
       <div class="fest" id="zfuss">${zettelFuss(z)}</div>${blattTag(z)}`;
@@ -2441,6 +2442,8 @@
     abgegeben() { const z = zettel(); if (z.sigK) return; z.abgegeben = true; speichern(); zeige(); haken(); melde('Als abgegeben markiert.'); },
     nichtabgegeben() { const z = zettel(); delete z.abgegeben; speichern(); zeige(); },
     teile() { const z = zettel(), p = problem(z); if (p) { zeigeProblem(z, p); return; } teilen([z]); },
+    vorschau() { const z = zettel(), p = problem(z); if (p) { zeigeProblem(z, p); return; } vorschau([z]); },
+    allevorschau() { vorschau(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
     alle() { teilen(daten.zettel.filter(z => z.mo === woche && bereit(z))); },
     zurwoche(b) { woche = montag(+b.dataset.t); if ('frei' in b.dataset) auf.frei = true; tu.woche(); },
     zumonat(b) { ansicht = { art: 'monat', jahr: ansicht.jahr, monat: +b.dataset.m }; zeige(); },
@@ -2723,6 +2726,55 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
   app.addEventListener('input', e => { if (e.target.id === 'zsuche') { ansicht.q = e.target.value; $('#treffer').innerHTML = treffer(ansicht.q); } });
   app.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'zsuche') { e.preventDefault(); e.target.blur(); } });
 
+
+  /* ---------- Vorschau: genau das PDF, das verschickt wird ---------- */
+  // pdfjs-4.js (Mozilla, Lizenz in pdfjs-Lizenz.txt) wird erst beim ersten Öffnen geladen und liegt danach offline bereit
+  let pdfWerk = null;
+  const holePdfWerk = () => pdfWerk = pdfWerk || import('./pdfjs-4.js').then(m => { m.GlobalWorkerOptions.workerSrc = './pdfjs-4-worker.js'; return m; }).catch(e => { pdfWerk = null; throw e; });
+  // Leeren weißen Rand rundherum weglassen, dann ist die Schrift größer
+  function ohneRand(c) {
+    const f = 8, b = Math.ceil(c.width / f), h = Math.ceil(c.height / f), k = document.createElement('canvas'); k.width = b; k.height = h;
+    const x = k.getContext('2d'); x.drawImage(c, 0, 0, b, h); const p = x.getImageData(0, 0, b, h).data; let l = b, r = -1, o = h, u = -1;
+    for (let j = 0; j < h; j++) for (let i = 0; i < b; i++) { const n = (j * b + i) * 4; if (p[n] + p[n + 1] + p[n + 2] < 740) { l = Math.min(l, i); r = Math.max(r, i); o = Math.min(o, j); u = Math.max(u, j); } }
+    if (r < 0) return c;
+    const rand = b * .045; l = Math.max(0, l - rand); o = Math.max(0, o - rand); r = Math.min(b, r + 1 + rand); u = Math.min(h, u + 1 + rand);
+    const z = document.createElement('canvas'); z.width = Math.round((r - l) * f); z.height = Math.round((u - o) * f); z.getContext('2d').drawImage(c, -Math.round(l * f), -Math.round(o * f)); return z;
+  }
+  async function vorschau(liste) {
+    if (!vorlage()) { teilen(liste); return; }
+    let dateien; try { dateien = liste.map(alsDatei); } catch (e) { melde(e.message); return; }
+    const fertig = liste.every(bereit), viele = liste.length > 1, d = document.createElement('dialog'); d.id = 'vorschau'; d.setAttribute('aria-labelledby', 'vorschautitel');
+    d.innerHTML = `<header><button type="button" class="stark" data-v="zu">Schließen</button><h2 id="vorschautitel">Vorschau</h2><button type="button" class="k k-symbol" data-v="gross" aria-pressed="false" aria-label="Vergrößern">${sym('Suchen', 24)}</button></header>
+      <div class="v-raum"><div class="v-seiten">${dateien.map((f, i) => `<figure>${viele ? `<figcaption class="stark">${esc(liste[i].kunde.trim())}</figcaption>` : ''}<div class="v-blatt" role="img" aria-label="PDF ${esc(f.name)}"><span class="kreisel" aria-hidden="true"></span></div><p class="klein v-name">${esc(f.name).replace(/_/g, '_<wbr>')}</p></figure>`).join('')}</div></div>
+      <footer>${fertig ? `<button type="button" class="k k-voll k-gross" data-v="los">${sym('Verschicken', 22)}${viele ? `${liste.length} PDFs verschicken` : 'PDF verschicken'}</button>` : `<p class="klein">${sym('Unterschrift', 20)}<span>${liste[0].sigM ? 'So sieht das PDF gerade aus. Die Unterschrift des Kunden fehlt noch.' : 'So sieht das PDF gerade aus. Es ist noch nicht fertig unterschrieben.'}</span></p>`}</footer>`;
+    document.body.append(d); document.documentElement.classList.add('blattoffen'); d.showModal();
+    const raum = d.querySelector('.v-raum'), knopf = d.querySelector('[data-v=gross]'), zu = () => d.close();
+    d.addEventListener('close', () => { document.documentElement.classList.remove('blattoffen'); d.remove(); });
+    // Antippen vergrößert genau an der Stelle, noch einmal zeigt wieder das ganze Blatt
+    const zoom = (x, y) => {
+      const r = raum.getBoundingClientRect(), g = !d.classList.contains('gross'), vor = raum.scrollWidth, vh = raum.scrollHeight, px = x - r.left, py = y - r.top, sx = raum.scrollLeft + px, sy = raum.scrollTop + py;
+      d.classList.toggle('gross', g); knopf.setAttribute('aria-pressed', g); knopf.setAttribute('aria-label', g ? 'Verkleinern' : 'Vergrößern');
+      raum.scrollLeft = sx * raum.scrollWidth / vor - px; raum.scrollTop = sy * raum.scrollHeight / vh - py;
+    };
+    d.addEventListener('click', e => {
+      const a = e.target.closest('[data-v]'), r = raum.getBoundingClientRect();
+      if (a) { if (a.dataset.v === 'zu') zu(); else if (a.dataset.v === 'gross') zoom(r.left + r.width / 2, r.top + r.height / 3); else { zu(); teilen(liste); } }
+      else if (e.target.closest('.v-blatt canvas')) zoom(e.clientX, e.clientY);
+    });
+    try {
+      const werk = await holePdfWerk();
+      for (const [i, f] of dateien.entries()) {
+        const lade = werk.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false, useSystemFonts: true }), pdf = await lade.promise, blatt = d.querySelectorAll('.v-blatt')[i];
+        for (let n = 1; n <= pdf.numPages && d.open; n++) {
+          const s = await pdf.getPage(n), c = document.createElement('canvas'), v = s.getViewport({ scale: 2200 / s.getViewport({ scale: 1 }).width }); c.width = v.width; c.height = v.height;
+          await s.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; if (n === 1) blatt.textContent = ''; blatt.classList.add('da'); blatt.append(ohneRand(c));
+        }
+        lade.destroy(); if (!d.open) return;
+      }
+    } catch (e) {
+      if (d.open) d.querySelectorAll('.v-blatt').forEach(b => { if (!b.querySelector('canvas')) b.innerHTML = `<p>${navigator.onLine === false ? 'Die Vorschau braucht beim ersten Mal Internet.' : 'Die Vorschau konnte nicht geladen werden.'} Das PDF selbst ist davon nicht betroffen.</p>`; });
+    }
+  }
   // Karte „Heute“ unter der Wochen-Tafel, mit dem Dienst von heute; läuft er gerade, wächst ein Balken mit
   const uhrMin = s => { const m = /^(\d{1,2}):(\d{2})/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : null; };
   function grussInnen() {

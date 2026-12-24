@@ -2001,6 +2001,22 @@ html.blattoffen body.sz { overflow: clip; }
 .sz .heute-waze { display: flex; width: 100%; margin-top: 12px; background: var(--u-rand); color: var(--platte); } .sz .streckewaze:not(:empty) { margin-top: 16px; }
 @media (prefers-color-scheme: dark) { .sz .heute-waze { color: var(--u-text); } }
 
+/* Vorschau des PDFs */
+#vorschau { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--mulde); color: var(--tinte); flex-direction: column; animation: vorschauauf .28s var(--k-ruhig); } #vorschau[open] { display: flex; }
+@keyframes vorschauauf { from { transform: translateY(40px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #vorschau { animation: none; } }
+#vorschau header { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top) + 6px) 16px 8px; background: var(--blatt); }
+#vorschau header h2 { font-size: calc(17 * var(--p-kopf)); font-weight: 700; } #vorschau header > :first-child { justify-self: start; min-height: 44px; } #vorschau header > :last-child { justify-self: end; background: var(--weich); }
+#vorschau header > [aria-pressed="true"]:last-child { background: var(--tinte); color: var(--blatt); }
+#vorschau .v-raum { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+#vorschau .v-seiten { width: 100%; max-width: 760px; margin: 0 auto; padding: 14px; display: grid; gap: 22px; } #vorschau.gross .v-seiten { width: 200%; max-width: none; }
+#vorschau figure { margin: 0; min-width: 0; } #vorschau figcaption { margin: 0 4px 8px; }
+#vorschau .v-blatt { aspect-ratio: 612 / 792; display: grid; place-items: center; background: #fff; color: #142F69; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 5px rgba(10,20,50,.14), 0 18px 34px -16px rgba(10,20,50,.5); } #vorschau .v-blatt.da { aspect-ratio: auto; }
+#vorschau .v-blatt canvas { display: block; width: 100%; height: auto; cursor: zoom-in; } #vorschau.gross .v-blatt canvas { cursor: zoom-out; } #vorschau .v-blatt p { padding: 24px; text-align: center; }
+#vorschau .v-name { margin: 8px 4px 0; color: var(--leise); }
+#vorschau footer { flex: none; padding: 10px 16px max(20px, env(safe-area-inset-bottom)); background: var(--blatt); } #vorschau footer .k { width: 100%; } #vorschau footer p { display: flex; gap: 8px; align-items: center; max-width: 528px; margin: 0 auto; } #vorschau footer svg { flex: none; }
+.sz .v-paar { display: flex; gap: 8px; } .sz .v-paar > .k { flex: 1 1 0; min-width: 0; width: auto; padding: 0 12px; }
+
 /* ---------- zy-himmel ---------- */
 /* Himmel nach Uhrzeit: Die Farben setzt himmel.js an <html>. Farbfläche oben beginnt mit der Kopffarbe (--feld), damit Kopf und Fläche ohne Kante ineinander laufen */
 html[data-himmel] { --h-licht: radial-gradient(330px 300px at 100% 0, var(--h-l1), var(--h-l2) 45%, transparent); }
