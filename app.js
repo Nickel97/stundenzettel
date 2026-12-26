@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 55; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 56; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -436,6 +436,7 @@
     if (HAUPT.includes(ansicht.art)) letzteHaupt = ansicht.art === 'woche' ? { art: 'woche' } : { ...ansicht, tacho: false };
     const vorher = oben === false ? [...app.querySelectorAll('#gesamt, [id^="std"]')].map(e => [e.id, e.textContent]) : [];
     if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
+    else document.documentElement.classList.remove('gerollt'); // neue Seite beginnt oben: Kopfzeile sofort ganz da, nicht erst einblenden
     app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, dienstplan: vDienstplan, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, lohnseite: vMonat, zeitraum: vZeitraum, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]() + tachoBlatt();
     const tabs = HAUPT.includes(ansicht.art);
     $('#unten').hidden = !tabs; app.classList.toggle('mit-tabs', tabs); if (tabs) hauptknopf();
@@ -2687,9 +2688,8 @@
   app.addEventListener('click', e => { if (e.isTrusted && Date.now() - gewischt < 350) { e.stopPropagation(); e.preventDefault(); } }, true); // nach dem Wischen nicht auch noch antippen
   $('#tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-akt]'); if (!b) return;
-    // nochmal auf „Woche“ tippen springt zur aktuellen Woche; sonst blenden die Seiten weich ineinander über
-    const geh = () => tu[b.dataset.akt === 'woche' && ansicht.art === 'woche' ? 'jetzt' : b.dataset.akt](b);
-    if (e.isTrusted && document.startViewTransition && bewegung() && b.dataset.akt !== ansicht.art) document.startViewTransition(geh); else geh();
+    // nochmal auf „Woche“ tippen springt zur aktuellen Woche; sonst wechselt die Seite sofort (kein Überblenden: das iPhone braucht dafür einen Moment)
+    tu[b.dataset.akt === 'woche' && ansicht.art === 'woche' ? 'jetzt' : b.dataset.akt](b);
   });
 
   /* ---------- Modern: Blatt von unten, Wischkarten, Menü, Suche, Begrüßung, Farben ---------- */
