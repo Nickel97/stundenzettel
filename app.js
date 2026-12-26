@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 54; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 55; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -567,10 +567,12 @@
   }
   // Woche, Monat oder Jahr per Knopf: von der Seite hereingleiten
   let imWischen = false;
+  // Beim Blättern und Wischen steht der farbige Kopf still, nur der Inhalt darunter wandert
+  const wandert = () => [...app.children].filter(e => !e.matches('.kopf, .kopf-klein, .fest, .tagblatt') && !(e.matches('.oben-feld') && app.classList.contains('mit-tabs')));
   function blaettere(richtung) {
     zeige(); if (imWischen || !bewegung() || !app.animate) return;
     app.classList.remove('neu'); app.getAnimations().forEach(a => { if (!(window.CSSTransition && a instanceof CSSTransition)) a.cancel(); });
-    app.animate([{ transform: `translateX(${richtung * 70}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+    for (const e of wandert()) e.animate([{ transform: `translateX(${richtung * 70}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
   }
 
   const bild = (d, g = 22) => `<svg width="${g}" height="${g}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -2640,7 +2642,7 @@
   /* ---------- Wischen: Woche, Monat und Jahr wechseln, vom linken Rand zurück ---------- */
   const BLAETTERN = { woche: ['zurueck', 'vor'], monat: ['monatzurueck', 'monatvor'], lohnseite: ['monatzurueck', 'monatvor'], jahr: ['jahrzurueck', 'jahrvor'] }, ruhig = matchMedia('(prefers-reduced-motion: reduce)');
   let zug = null, gewischt = 0;
-  const schiebe = (px, dauer) => { app.style.transition = dauer ? `transform ${dauer}ms ease-out, opacity ${dauer}ms ease-out` : 'none'; app.style.transform = px ? `translateX(${px}px)` : ''; app.style.opacity = px ? Math.max(.2, 1 - Math.abs(px) / 420) : ''; };
+  const schiebe = (px, dauer) => { for (const { style: s } of wandert()) { s.transition = dauer ? `transform ${dauer}ms ease-out, opacity ${dauer}ms ease-out` : px ? 'none' : ''; s.transform = px ? `translateX(${px}px)` : ''; s.opacity = px ? Math.max(.2, 1 - Math.abs(px) / 420) : ''; } };
   // Ziel einer Wischbewegung: [Aktion, Richtung] oder nichts
   function wischziel(nachRechts) {
     const zurueckknopf = $('#app .zurueck');
@@ -2681,7 +2683,7 @@
       app.classList.remove('neu'); schiebe(-weite); void app.offsetWidth; schiebe(0, 220); // geblättert: von der anderen Seite hereinschieben
     }, 110);
   });
-  app.addEventListener('pointercancel', () => { if (gezogen) { gezogen.el.classList.remove('zieht'); gezogen.el.lastChild.style.transform = ''; gezogen = null; } if (zug && zug.quer) schiebe(0, 200); zug = null; });  app.addEventListener('transitionend', e => { if (e.target === app && !zug) app.style.transition = ''; });
+  app.addEventListener('pointercancel', () => { if (gezogen) { gezogen.el.classList.remove('zieht'); gezogen.el.lastChild.style.transform = ''; gezogen = null; } if (zug && zug.quer) schiebe(0, 200); zug = null; });  app.addEventListener('transitionend', e => { if (e.target.parentNode === app && !zug) e.target.style.transition = ''; });
   app.addEventListener('click', e => { if (e.isTrusted && Date.now() - gewischt < 350) { e.stopPropagation(); e.preventDefault(); } }, true); // nach dem Wischen nicht auch noch antippen
   $('#tabs').addEventListener('click', e => {
     const b = e.target.closest('[data-akt]'); if (!b) return;

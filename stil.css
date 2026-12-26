@@ -2385,3 +2385,8 @@ html.gerollt .sz :is(.kopf, .kopf-klein) { box-shadow: 0 2px 8px rgba(0, 0, 0, .
 .sz .pruefseite article, .sz .mitpapier article { background: var(--platte); }
 .sz .blatt-unten > .reiter { margin-top: 8px; }
 .sz .wagenstart > svg { --haupt: var(--f-blau); --tinte: #1C2430; --mulde: #DDE4EC; --weich: #E9EEF4; --frueh: #DDE4EC; }
+/* Der farbige Kopf wechselt sofort: kein Einblenden, kein Hereinrutschen, kein Überblenden */
+.sz #app.neu > :is(.kopf, .kopf-klein) *, .sz #app.neu.mit-tabs > .oben-feld, .sz #app.neu.mit-tabs > .oben-feld * { animation: none !important; }
+.sz #app > :is(.kopf, .kopf-klein) { view-transition-name: kopf; } .sz #app.mit-tabs > .oben-feld { view-transition-name: feld; }
+::view-transition-group(kopf), ::view-transition-group(feld) { animation: none; }
+::view-transition-old(kopf), ::view-transition-old(feld) { display: none; } ::view-transition-new(kopf), ::view-transition-new(feld) { animation: none; }
