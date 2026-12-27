@@ -1286,7 +1286,8 @@ html.blattoffen, html.blattoffen body { overflow: hidden; }
 /* Startbild */
 #start { display: none; position: fixed; inset: 0; z-index: 20; flex-direction: column; align-items: center; justify-content: center; gap: 24px; background: var(--feld); color: var(--tinte); pointer-events: none; animation: weg .28s .6s ease-in both; }
 #start p { font-size: 30px; line-height: 36px; font-weight: 700; letter-spacing: -.5px; }
-#start .balken rect { transform-box: fill-box; transform-origin: top; animation: wachsen .42s var(--k-ruhig, ease-out) both; }
+#start .balken rect { transform-box: fill-box; transform-origin: left; animation: startbalken .42s var(--k-ruhig, ease-out) both; }
+@keyframes startbalken { from { transform: scaleX(0); } }
 #start .balken rect:nth-child(2) { animation-delay: .07s; } #start .balken rect:nth-child(3) { animation-delay: .14s; }
 html.start #start, #start.da { display: flex; }
 html.start #app.neu * { animation-play-state: paused !important; }
@@ -2251,8 +2252,8 @@ html.gerollt .sz :is(.kopf, .kopf-klein) { box-shadow: 0 1px 0 var(--linie); }
 .sz .mo-tafel, .sz .mo-konto, .sz .mo-wochen { background: transparent; box-shadow: none; padding: 0; border-radius: 0; }
 .sz .mo-liste { gap: 0; } .sz .lohnlink { margin-top: 18px; border-block: 1px solid var(--linie); }
 /* Geschützt: neue Installationen haben ein dunkelblaues Standbild, das weich in die Startfarbe übergeht */
-#start { background: var(--feld); animation-duration: .45s; }
-#start::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #14225A; opacity: 0; } html.startdunkel #start::before { opacity: 1; animation: weg .4s .05s both; } html.startdunkel #start p { animation: starttext .4s .05s backwards; }
+#start { background: #1C3F66; color: #fff; animation-duration: .45s; } /* wie start-*.png */
+#start::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #14225A; opacity: 0; } html.startdunkel #start::before { opacity: 1; animation: weg .4s .05s both; }
 @keyframes starttext { from { color: #C9D8FF; } }
 /* Kalender ohne Kürzel: Zahl mittig, Symbole darunter */
 .sz .kalender .tag.schlicht .oben, .sz .kalender .tag:not(.G-drei, .G-zwei):has(.std:empty) .oben { justify-content: center; font-weight: 600; }
@@ -2403,3 +2404,4 @@ html.gerollt .sz :is(.kopf, .kopf-klein) { box-shadow: 0 2px 8px rgba(0, 0, 0, .
 .sz .tz-skala span { position: absolute; top: 0; transform: translateX(-50%); } .sz .tz-skala span:first-child { transform: none; } .sz .tz-skala span:last-child:not(:first-child) { transform: translateX(-100%); }
 .sz .tz-summe { margin: 0 16px !important; padding: 11px 0 !important; }
 @media (max-width: 400px) { .sz .tz { grid-template-columns: 40px minmax(0, 1fr) auto 22px 42px; gap: 0 7px; } .sz .tz .tz-tag { width: 40px; } .sz .tz-reihe:not(.erste) .tz-tag { width: 5px; } }
+.sz .blatt-unten > .hinweis + .tafel { margin-top: 16px; }
