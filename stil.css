@@ -659,7 +659,6 @@ html[data-farbe="koralle"] {
 .sz .zahl-gross,
 .sz .zahl-mittel,
 .sz :is(p, span):has(> .zahl-gross, > .zahl-mittel):not(:has(> .titel)),
-.sz .wochenbild,
 .sz .kalender,
 .sz .tag,
 .sz .I-balken,
@@ -668,7 +667,7 @@ html[data-farbe="koralle"] {
 .sz .ring-mitte,
 .sz .leiste { --p: 1px; }
 /* Text ohne eigene Größe in festen Teilen und im Kopf neu ausrechnen, sonst erbt er die große Schrift */
-:where(.sz .wochenbild, .sz .kalender, .sz .tag, .sz .I-balken, .sz .K-kurve, .sz .K-achse, .sz .ring-mitte, .sz .leiste, .sz .kopf-klein) { font-size: calc(17 * var(--p)); line-height: calc(24 * var(--p)); }
+:where(.sz .kalender, .sz .tag, .sz .I-balken, .sz .K-kurve, .sz .K-achse, .sz .ring-mitte, .sz .leiste, .sz .kopf-klein) { font-size: calc(17 * var(--p)); line-height: calc(24 * var(--p)); }
 /* Kopfzeile der Unterseiten: höchstens das 1,2-Fache */
 .sz .kopf-klein { --p: var(--p-kopf); }
 /* Stundenzettel – Grundlagen „Tageslicht“
@@ -1772,32 +1771,6 @@ body.sz:has(#app > .fest > .k-gross + .k) #meldung { bottom: calc(max(20px, env(
 .sz .km-ampel.gelb { background: var(--gelb); box-shadow: inset 0 0 0 2px var(--achtung); } .sz .km-ampel.rot { background: var(--dringend); }
 
 /* Wochenbild: sieben Spuren mit Tageslicht, darauf die Dienste */
-.sz .wochenbild { position: relative; margin-top: 14px; padding-left: 24px; }
-.sz .wochenbild .skala { position: absolute; left: 0; top: 46px; height: 192px; width: 22px; color: var(--leise); font-size: calc(13 * var(--p)); line-height: calc(16 * var(--p)); font-weight: 500; }
-.sz .wochenbild .skala span { position: absolute; left: 0; }
-.sz .wochenbild .spalten { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
-.sz .wochenbild .spalte { min-width: 0; text-align: center; font-size: calc(15 * var(--p)); --s-frueh: var(--frueh); --s-tag: var(--tag); --s-abend: var(--abend); --s-nacht: var(--nacht); }
-.sz .wochenbild .spalte.heute { --s-frueh: var(--tag); --s-tag: var(--tag-heute); }
-.sz .wochenbild .wt { display: block; width: 34px; height: 22px; margin: 0 auto 1px; border-radius: 11px; line-height: 22px; font-weight: 600; }
-.sz .wochenbild .sonntag .wt { box-shadow: inset 0 0 0 2px var(--tinte); font-weight: 700; }
-.sz .wochenbild .heute .wt { background: var(--tinte); color: var(--feld); font-weight: 700; }
-.sz .wochenbild .heute.sonntag .wt { box-shadow: 0 0 0 2px var(--feld), 0 0 0 4px var(--tinte); }
-.sz .wochenbild .spur { position: relative; height: 192px; }
-.sz .wochenbild .licht { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; }
-.sz .wochenbild .heute .licht { overflow: visible; box-shadow: 0 0 0 3px var(--tinte); }
-.sz .wochenbild .block { position: absolute; left: 3px; right: 3px; display: grid; place-items: center; overflow: hidden; border-radius: 5px; background: var(--u); color: var(--u-text); box-shadow: inset 0 0 0 2px var(--u-rand); font-style: normal; line-height: 16px; font-weight: 700; }
-.sz .wochenbild .block.erst { border-top-left-radius: 8px; border-top-right-radius: 8px; }
-.sz .wochenbild .block.letzt { border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; }
-.sz .wochenbild .zeichen { position: absolute; left: 0; right: 0; top: 66px; display: grid; place-items: center; color: var(--leise); }
-.sz .wochenbild .jetzt { position: absolute; left: -5px; right: -5px; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--tinte); box-shadow: 0 0 0 1.5px var(--tag-heute); }
-.sz .wochenbild .wert { display: block; margin: 5px -4px 0; line-height: 20px; font-weight: 500; white-space: nowrap; }
-.sz .wochenbild .wert b { font-weight: 700; } .sz .wochenbild .heute .wert b { font-weight: 800; }
-.sz .wochenbild .legende { margin-top: 8px; }
-.sz .wochenbild .legende i { flex: none; background: none; box-shadow: none; }
-.sz .wochenbild .legende .voll { background: var(--tinte); }
-.sz .wochenbild .legende .schraffur { background: repeating-linear-gradient(135deg, var(--leise) 0 2px, var(--feld) 2px 5px); box-shadow: inset 0 0 0 2px var(--tinte); }
-.sz .wochenbild .legende .nacht { background: var(--nacht); }
-.sz .wochenbild .legende .ring { border-radius: 8px; box-shadow: inset 0 0 0 2px var(--tinte); }
 
 /* Aufstellung unter dem Wochenbild */
 .sz .aufstellung { margin-top: 14px; padding: 8px 14px; border-radius: 8px; background: var(--glas); }
@@ -1882,7 +1855,6 @@ body.sz:has(#app > .fest > .k-gross + .k) #meldung { bottom: calc(max(20px, env(
 .sz .aufstellung .festinfo { min-height: 0; padding: 2px 0 8px 32px; color: var(--leise); }
 .sz .aufstellung li:has(.festknopf) { min-height: 54px; }
 
-.sz .wochenbild .tagdatum { display: block; height: 18px; margin-bottom: 5px; line-height: 18px; font-size: calc(14 * var(--p)); font-weight: 500; color: var(--leise); } .sz .wochenbild .heute .tagdatum { font-weight: 700; color: var(--tinte); }
 
 /* Losfahren */
 .sz .heute-los { margin-top: 12px; padding: 10px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; border-radius: 8px; background: var(--u-rille); color: var(--u-plan); }
@@ -2045,7 +2017,6 @@ html.blattoffen body.sz { overflow: clip; }
 .sz #app.neu .spalte .block { transform-origin: top; animation: wachsen .32s calc(var(--n) + .1s) var(--k-ruhig) backwards; }
 .sz #app.neu .spalte .block ~ .block { animation-delay: calc(var(--n) + .26s); }
 .sz #app.neu .spalte .zeichen { animation: ploppen .3s calc(var(--n) + .1s) var(--k-ruhig) backwards; }
-.sz .spur > .jetzt { animation: atmen 2.4s 1s ease-in-out infinite; }
 .sz #app.neu .heute-lauf .balken > i { transform-origin: left; animation: fuellen .6s .3s var(--k-ruhig) backwards; }
 .sz #app.neu .schritte i.da { transform-origin: left; animation: fuellen .35s .3s var(--k-ruhig) backwards; }
 /* Monat: die Tage erscheinen Reihe für Reihe */
@@ -2263,10 +2234,7 @@ html.gerollt .sz :is(.kopf, .kopf-klein) { box-shadow: 0 1px 0 var(--linie); }
 .sz .zreihe .U-stand { display: inline; color: var(--leise); } .sz .zreihe .U-stand.achtung { color: var(--achtung); } .sz .zreihe .U-stand.gut { color: var(--gut); }
 .sz .zreihe .mehr { margin-right: -10px; } .sz .liste > .kartenhalter { margin: 0; border-radius: 0; }
 .sz .kmreihe { display: flex; align-items: center; gap: 10px; margin-top: 18px; border-block: 1px solid var(--linie); } .sz .kmreihe .zeile { flex: 1; min-width: 0; border: 0; }
-.sz .bildklappe { margin-top: 0; } .sz .bildklappe summary { border: 0; } .sz .bildklappe[open] summary > svg { transform: rotate(180deg); }
 .sz .doppelt { display: flex; gap: 8px; margin-top: 12px; } .sz .doppelt > .k { flex: 1 1 0; min-width: 0; padding: 6px 8px; }
-.sz .wochenbild .licht { border-radius: 4px; } .sz .wochenbild .heute .licht { box-shadow: 0 0 0 2px var(--haupt); } .sz .wochenbild .wt { border-radius: 4px; } .sz .wochenbild .sonntag .wt { box-shadow: none; }
-.sz .wochenbild .heute .wt, .sz .wochenbild .heute.sonntag .wt { background: var(--haupt); color: var(--auf-haupt); box-shadow: none; }
 
 /* Monat, Lohn */
 .sz .plus { color: var(--gut); } .sz .minus { color: var(--dringend); }
@@ -2299,11 +2267,9 @@ html.gerollt .sz :is(.kopf, .kopf-klein) { box-shadow: 0 1px 0 var(--linie); }
 .sz .tz-reihe > .k { flex: none; min-height: 40px; padding: 2px 10px; white-space: nowrap; position: relative; } .sz .tz-reihe > .k::after { content: ""; position: absolute; inset: -4px 0; }
 .sz .kopf-nav .k-heute, .sz .kopf .k-symbol { background: transparent; }
 .sz .blattkopf2 .B-tag { width: 4px; min-width: 4px; align-self: stretch; padding: 0; } .sz .blattkopf2 .B-tag > * { display: none; }
-.sz .wochenbild .licht i { border-radius: 2px !important; }
 .sz .W-klappe { border-radius: 0; background: transparent; } .sz .W-klappe > summary { border-radius: 0; background: transparent; }
 .sz .leer > svg { width: 112px; height: auto; }
 .sz .A-tage .wahl[aria-pressed="true"] { background: var(--haupt); color: var(--auf-haupt); }
-.sz .wochenbild .legende li:has(.ring) { display: none; }
 @media (prefers-color-scheme: dark) { .sz .reiter button[aria-selected="true"] { background: var(--mulde); } }
 .sz .I-spur, .sz .I-spur > * { border-radius: 3px !important; } .sz .kopf-klein .k-symbol { background: transparent; }
 .sz .leerbild { width: 84px !important; height: auto; } .sz .woche > .liste + .tafel, .sz .woche > .zeile + .tafel { margin-top: 20px; }
@@ -2343,7 +2309,6 @@ html:root[data-farbe="koralle"] { --feld: #FBF5F2; --blatt: #FBF5F2; --haupt: #B
 .sz .anteilbalken { height: 10px; } .sz .anteilbalken i { border-radius: 4px; }
 .sz .kalender { gap: 4px; } .sz .kalender .tag { border-radius: 9px; overflow: hidden; } .sz .legende i { border-radius: 4px; }
 .sz .kalender .tag:not([data-u], .feiertag, .fehlt, .wochenende, .G-zwei) { background: var(--platte); }
-.sz .wochenbild .licht i { border-radius: 5px !important; } .sz .M-farbe { border-radius: 14px; } .sz .einr-probe i { border-radius: 12px; }
 .sz .A-tage .wahl { border-radius: 11px; }
 .sz .leiste button svg { padding: 2px 12px; width: 50px; height: 30px; margin-bottom: -2px; border-radius: 10px; } .sz .leiste button[aria-current="page"] svg { background: var(--sanft); }
 
@@ -2390,3 +2355,51 @@ html.gerollt .sz :is(.kopf, .kopf-klein) { box-shadow: 0 2px 8px rgba(0, 0, 0, .
 .sz #app > :is(.kopf, .kopf-klein) { view-transition-name: kopf; } .sz #app.mit-tabs > .oben-feld { view-transition-name: feld; }
 ::view-transition-group(kopf), ::view-transition-group(feld) { animation: none; }
 ::view-transition-old(kopf), ::view-transition-old(feld) { display: none; } ::view-transition-new(kopf), ::view-transition-new(feld) { animation: none; }
+
+.sz .M-farbe { border-radius: 14px; } .sz .einr-probe i { border-radius: 12px; }
+/* Version 57: Wochentabelle mit Uhrzeiten-Balken (ersetzt das Wochenbild) */
+/* Farben der Woche: gleicher Farbton wie beim Unternehmen, aber alle gleich hell und gleich kräftig, damit sie zueinander passen */
+.sz { --wl: .54; --wc: .135; --wpl: .945; --wpc: .03; }
+@media (prefers-color-scheme: dark) { .sz { --wl: .76; --wc: .11; --wpl: .33; --wpc: .04; } }
+.sz .tz { --k0: var(--u-rand); } .sz .tz.t-grund { --k0: var(--s); } .sz .tz.t-fest { --k0: var(--f-rosa); } .sz .tz.t-nach { --k0: var(--haupt); }
+.sz .tz { --k: var(--k0); --kh: color-mix(in srgb, var(--k0) 14%, var(--platte)); }
+@supports (color: oklch(from red l c h)) {
+  .sz .tz { --k: oklch(from var(--k0) var(--wl) var(--wc) h); --kh: oklch(from var(--k0) var(--wpl) var(--wpc) h); }
+  .sz .blatt-unten.woche [data-u="mint"]:not(.tz) { --u-rand: oklch(from var(--mint-rand) var(--wl) var(--wc) h); }
+  .sz .blatt-unten.woche [data-u="koralle"]:not(.tz) { --u-rand: oklch(from var(--koralle-rand) var(--wl) var(--wc) h); }
+  .sz .blatt-unten.woche [data-u="himmel"]:not(.tz) { --u-rand: oklch(from var(--himmel-rand) var(--wl) var(--wc) h); }
+  .sz .blatt-unten.woche [data-u="gelb"]:not(.tz) { --u-rand: oklch(from var(--gelb-rand) var(--wl) var(--wc) h); }
+  .sz .blatt-unten.woche [data-u="rosa"]:not(.tz) { --u-rand: oklch(from var(--rosa-rand) var(--wl) var(--wc) h); }
+  .sz .blatt-unten.woche [data-u="limette"]:not(.tz) { --u-rand: oklch(from var(--limette-rand) var(--wl) var(--wc) h); }
+}
+/* Aufbau */
+.sz .tz { grid-template-columns: 44px minmax(0, 1fr) auto 30px 46px; gap: 0 10px; min-height: 60px; }
+.sz .tz.tz-kopf { min-height: 32px; } .sz .tz-kopf > i, .sz .tz .streif { display: none; } .sz .tz-kopf > span:first-child { padding-left: 8px; }
+.sz .tz-kopf:has(.tz-skala) { padding-top: 7px; padding-bottom: 5px; row-gap: 3px; }
+.sz .tz.mit-bahn { grid-template-rows: auto auto; row-gap: 6px; padding-top: 7px; padding-bottom: 9px; }
+.sz .tz.mit-bahn > .tz-tag { grid-row: 1 / 3; }
+.sz .tz:is(.t-leer, .t-fest) .tz-wer { grid-column: 2 / -1; } .sz .tz.t-grund .tz-wer { grid-column: 2 / 4; }
+.sz .tz.t-arbeit[data-u], .sz .tz.t-plan[data-u], .sz .tz.t-grund, .sz .tz-reihe:has(.t-fest), .sz .tz-reihe.heute .tz { background: none; }
+.sz button.tz:active { background: var(--druck) !important; }
+.sz .tz-reihe.heute, .sz .tz-reihe.heute:has(.t-fest) { background: var(--sanft); box-shadow: inset 0 0 0 2px var(--haupt); }
+.sz .tz.t-plan .tz-name { color: var(--tinte); font-weight: 550; }
+/* Tageskachel: voll = gearbeitet, hell = geplant oder frei, grau = nichts */
+.sz .tz .tz-tag { display: grid; place-content: center; justify-items: center; width: 44px; height: 46px; border-radius: 10px; background: var(--k); color: var(--platte); text-align: center; }
+.sz .tz .tz-tag b, .sz .tz-reihe.heute .tz-tag b { padding: 0; margin: 0; background: none; color: inherit; line-height: calc(20 * var(--p)); font-weight: 700; } .sz .tz .tz-tag span { color: inherit; }
+.sz .tz:is(.t-plan, .t-grund, .t-fest, .t-nach) .tz-tag { background: var(--kh); color: var(--tinte); }
+.sz .tz.t-plan .tz-tag { box-shadow: inset 0 0 0 1.5px var(--k); }
+.sz .tz.t-leer .tz-tag { background: var(--weich); color: var(--leise); }
+.sz .tz-reihe:not(.erste) .tz-tag { width: 5px; height: 100%; min-height: 34px; justify-self: center; border-radius: 4px; }
+.sz .tz-bild { grid-column: 2; grid-row: 1; width: 24px; height: 34px; display: grid; place-items: center; color: var(--k); }
+.sz .tz-bild + .tz-wer { grid-row: 1; padding-left: 32px; } .sz .tz-bild ~ .tz-std { grid-column: 5; }
+/* Balken und Skala */
+.sz .tz-bahn, .sz .tz-skala { grid-column: 2 / -1; grid-row: 2; position: relative; display: block; }
+.sz .tz-bahn { height: 10px; border-radius: 4px; background: color-mix(in srgb, var(--tinte) 9%, transparent); }
+.sz .tz-bahn i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--k); }
+.sz .tz.t-plan .tz-bahn i { background: var(--kh); box-shadow: inset 0 0 0 1.5px var(--k); }
+.sz .tz-bahn s { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--tinte) 22%, transparent); }
+.sz .tz-bahn .jetzt { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--tinte); box-shadow: 0 0 0 1.5px var(--platte); }
+.sz .tz-skala { height: calc(16 * var(--p)); font-size: calc(12 * var(--p)); line-height: calc(16 * var(--p)); font-weight: 500; }
+.sz .tz-skala span { position: absolute; top: 0; transform: translateX(-50%); } .sz .tz-skala span:first-child { transform: none; } .sz .tz-skala span:last-child:not(:first-child) { transform: translateX(-100%); }
+.sz .tz-summe { margin: 0 16px !important; padding: 11px 0 !important; }
+@media (max-width: 400px) { .sz .tz { grid-template-columns: 40px minmax(0, 1fr) auto 22px 42px; gap: 0 7px; } .sz .tz .tz-tag { width: 40px; } .sz .tz-reihe:not(.erste) .tz-tag { width: 5px; } }

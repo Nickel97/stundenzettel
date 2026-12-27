@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 56; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 57; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -690,41 +690,7 @@
   const abschnitt = (name, rechts = '') => `<div class="abschnitt"><h2 class="titel">${name}</h2>${rechts}</div>`;
   // Hinweisfläche: ton gelb, rot oder gruen
   const hinweis = (ton, zeichen, text, mehr = '') => `<div class="hinweis ${ton}">${sym(zeichen)}<div style="flex:1;min-width:0"><p>${text}</p>${mehr}</div></div>`;
-  // Die Woche als Bild: je Tag eine Spur, darauf die Schichten zu ihrer echten Uhrzeit; Pausen sind Lücken. Mindestens 6 bis 22 Uhr, Uhrzeiten alle 4 bis 6 Std. ab Beginn
   const wochensym = { feier: 'Feiertag', ohne: 'Kein-Einsatz', urlaub: 'Urlaub', krank: 'Krank', abgelehnt: 'Abgelehnt', ausgleich: 'Ausgleich', frei: 'Frei' };
-  function wochenbild(liste) {
-    const tage = TAGE.map((n, i) => {
-      const t = woche + i * TAG, s = liste.filter(z => z.tage[i]).map(z => [z, rechne(z.tage[i])]);
-      return { n, i, t, s, min: s.reduce((x, e) => x + e[1].min, 0) + nachMin(t), nach: nachMin(t), fest: feiertag(t), grund: grundAm(t), frei: freiMin(woche, i), g: offenePlaene().filter(x => x.t === t).map(x => ({ x, r: rechne(planTag(x)) })) };
-    });
-    const r = tage.flatMap(d => [...d.s.map(e => e[1]), ...d.g.map(e => e.r)]).filter(e => e.von !== undefined), a = Math.min(360, ...r.map(e => Math.floor(e.von / 60) * 60)), b = Math.max(1320, ...r.map(e => Math.ceil(e.bis / 60) * 60));
-    const lage = m => (m - a) / (b - a) * 100, schritt = b - a > 960 ? 360 : b - a > 720 ? 240 : 180, linien = [];
-    for (let m = a; m <= b; m += schritt) linien.push(m);
-    const geplant = d => d.g.reduce((x, e) => x + e.r.min, 0);
-    const worte = d => `${d.n}, ${new Date(d.t).getUTCDate()}.` + (d.fest ? ` (${d.fest})` : '') + (d.grund && !d.min ? ` ${GRUND[d.grund][0]}${d.frei ? `, zählt ${std(d.frei)} Stunden` : ''}` : ` ${std(d.min)} Stunden`) + (geplant(d) ? `, geplant ${std(geplant(d))} Stunden` : '');
-    // Nacht: Ist ein Nachtzuschlag eingetragen und liegt ein Dienst darin, zeigt der dunkle Streifen genau diese Stunden, sonst nur die Tageszeit (20 bis 5 Uhr)
-    const ln = daten.lohn, nv = min(ln.nv) ?? 1380, nb = min(ln.nb) ?? 360, drin = (u, v, e) => v < e ? u >= v && u < e : v > e && (u >= v || u < e);
-    let nz = false; if (zahl(ln.na) > 0) for (const d of tage) for (const [, e] of d.s) if (e.von !== undefined) for (let m = e.von; m < e.bis && !nz; m++) nz = drin(m % 1440, nv, nb) && !e.teile.some(p => m >= p[0] && m < p[1]);
-    const licht = u => drin(u, nz ? nv : 1200, nz ? nb : 300) ? 'nacht' : u < 480 ? 'frueh' : u >= 1050 ? 'abend' : 'tag', stufen = [];
-    for (let m = a, v = a; m < b; m += 5) if (m + 5 >= b || licht((m + 5) % 1440) !== licht(m % 1440)) { stufen.push(`var(--s-${licht(m % 1440)}) ${lage(v).toFixed(2)}% ${lage(m + 5).toFixed(2)}%`); v = m + 5; }
-    const himmel = `background:linear-gradient(${stufen.join(',')})`;
-    // Ein Dienst als Blöcke zwischen den Pausen; das Kürzel steht im ersten, der hoch genug ist
-    const bloecke = (z, e, art) => {
-      const l = []; let v = e.von; for (const p of [...e.teile, [e.bis, e.bis]]) { if (p[0] > v) l.push([v, p[0]]); v = p[1]; }
-      const k = l.findIndex(x => (x[1] - x[0]) / (b - a) * 192 >= 19);
-      return l.map((x, i) => `<i ${u(z.kunde)} class="block ohne-u${art}${i ? '' : ' erst'}${i < l.length - 1 ? '' : ' letzt'}" style="top:${lage(x[0]).toFixed(2)}%;height:${(lage(x[1]) - lage(x[0])).toFixed(2)}%">${i === k ? kurzname(z.kunde) : ''}</i>`).join('');
-    };
-    const nun = new Date().getHours() * 60 + new Date().getMinutes();
-    const spalte = d => {
-      const schicht = d.s.filter(e => e[1].von !== undefined).map(([z, e]) => bloecke(z, e, '')).join('') + d.g.filter(e => e.r.von !== undefined).map(e => bloecke(e.x, e.r, ' geplant')).join('');
-      const zeichen = schicht ? '' : d.nach ? 'Einlesen' : d.grund ? wochensym[d.grund] : d.fest ? 'Feiertag' : '', gm = geplant(d), h = d.t === heute();
-      const wert = d.min ? `<b>${std(d.min)}</b>` : d.frei ? `<b>${std(d.frei)}</b>` : gm ? `+${std(gm)}` : ['frei', 'ausgleich'].includes(d.grund) || festfrei(d.t) ? 'frei' : '–';
-      return `<div class="spalte${h ? ' heute' : ''}${d.i === 6 || d.fest ? ' sonntag' : ''}"><span class="wt">${d.n.slice(0, 2)}</span><span class="tagdatum">${new Date(d.t).getUTCDate()}.</span><div class="spur"><div class="licht" style="${himmel}">${schicht}${zeichen ? `<span class="zeichen">${sym(zeichen, 26)}</span>` : ''}</div>${h && nun >= a && nun <= b ? `<i class="jetzt" data-a="${a}" data-b="${b}" style="top:${lage(nun).toFixed(2)}%"></i>` : ''}</div><span class="wert">${wert}</span></div>`;
-    };
-    const da = tage.some(d => d.s.some(e => e[1].von !== undefined)), plan = tage.some(d => d.g.length), feier = tage.some(d => d.fest);
-    return `<div class="wochenbild" role="img" aria-label="${tage.map(worte).join(', ')}"><div class="skala">${linien.map(m => `<span style="top:${lage(m).toFixed(2)}%;transform:translateY(${lage(m) < 4 ? 0 : lage(m) > 96 ? -100 : -50}%)">${m / 60 % 24}</span>`).join('')}</div><div class="spalten">${tage.map(spalte).join('')}</div>
-      <ul class="legende">${da ? '<li><i class="voll"></i>Gearbeitet</li>' : ''}${plan ? '<li><i class="schraffur"></i>Geplant</li>' : ''}${nz ? '<li><i class="nacht"></i>Nachtzuschlag</li>' : ''}<li><i class="ring"></i>${feier ? 'Sonn- oder Feiertag' : 'Sonntag'}</li></ul></div>`;
-  }
 
   // Kacheln unter der großen Zahl (Woche und Monat)
   // kachel(Zeile 1, Zeile 2, rechts): fett nur, was in <b class="stark zaehl"> steht; rechts z. B. ein kleiner Knopf
@@ -758,21 +724,32 @@
   function tafelzeilen(t) {
     const mo = montag(t), i = (t - mo) / TAG, l = [], fest = feiertag(t), g = grundAm(t);
     const schicht = daten.zettel.filter(z => z.mo === mo && z.tage[i]).map(z => ({ z, x: z.tage[i], r: rechne(z.tage[i]) })).sort((a, b) => (a.r.von ?? 0) - (b.r.von ?? 0));
-    for (const { z, x, r } of schicht) l.push({ art: 'arbeit', id: z.id, firma: z.kunde.trim() || 'Ohne Namen', wer: z.kunde.trim() || 'Ohne Namen', unten: r.fehler ? '<span class="B-rot stark">Unvollständig</span>' : r.ohne ? esc(x.sonst) : '', zeit: x.von || x.bis ? [x.von || '?', x.bis || '?'] : null, pause: pauseMin(r), min: r.min, ohne: r.ohne });
+    for (const { z, x, r } of schicht) l.push({ art: 'arbeit', id: z.id, firma: z.kunde.trim() || 'Ohne Namen', wer: z.kunde.trim() || 'Ohne Namen', unten: r.fehler ? '<span class="B-rot stark">Unvollständig</span>' : r.ohne ? esc(x.sonst) : '', zeit: x.von || x.bis ? [x.von || '?', x.bis || '?'] : null, pause: pauseMin(r), min: r.min, ohne: r.ohne, r });
     if (nachMin(t)) l.push({ art: 'nach', wer: NACH, min: nachMin(t) });
     if (g) l.push({ art: 'grund', g, wer: GRUND[g][0], unten: g === 'feier' ? 'wegen Feiertag' : '', min: freiMin(mo, i), wert: g === 'abgelehnt' ? 'ohne Lohn' : ZAEHLT.includes(g) && !wochenstd() ? '–' : '' });
-    for (const p of planAm(t)) { const r = rechne(planTag(p)); l.push({ art: 'plan', firma: p.kunde.trim(), wer: p.kunde.trim() || 'Ohne Namen', unten: t < heute() ? 'Noch offen' : 'Geplant', zeit: [p.von, p.bis], pause: pauseMin(r), min: r.min }); }
+    for (const p of planAm(t)) { const r = rechne(planTag(p)); l.push({ art: 'plan', firma: p.kunde.trim(), wer: p.kunde.trim() || 'Ohne Namen', unten: t < heute() ? 'Noch offen' : 'Geplant', zeit: [p.von, p.bis], pause: pauseMin(r), min: r.min, r }); }
     if (!l.length) l.push(fest ? { art: 'fest', wer: fest.replace('nachtstag', 'nachts&shy;tag'), unten: 'Feiertag', roh: true, faellt: !!wochenstd() } : { art: 'leer', wer: t <= heute() ? 'Nichts eingetragen' : 'Noch nichts geplant' });
     else if (fest) l[0].fest = fest;
     return l;
   }
+  // Uhrzeiten-Balken in den Zeilen: überall derselbe Maßstab, mindestens 6 bis 22 Uhr; Pausen sind Lücken, Geplantes ist gestrichelt
   function wochentafel(ges) {
+    const tage = ALLE7.map(i => tafelzeilen(woche + i * TAG)), rs = tage.flat().map(e => e.r).filter(r => r && r.von !== undefined);
+    const a = Math.min(360, ...rs.map(r => Math.floor(r.von / 60) * 60)), b = Math.max(1320, ...rs.map(r => Math.ceil(r.bis / 60) * 60)), lage = m => ((m - a) / (b - a) * 100).toFixed(2), linien = [];
+    for (let m = a; m <= b; m += b - a > 960 ? 360 : 240) linien.push(m);
+    const d = new Date(), nun = d.getHours() * 60 + d.getMinutes(), striche = linien.filter(m => m > a && m < b).map(m => `<s style="left:${lage(m)}%"></s>`).join('');
+    const bahn = (r, t) => {
+      const l = []; let v = r.von; for (const p of [...r.teile, [r.bis, r.bis]]) { if (p[0] > v) l.push([v, p[0]]); v = p[1]; }
+      return `<span class="tz-bahn" aria-hidden="true">${striche}${l.map(x => `<i style="left:${lage(x[0])}%;width:${(lage(x[1]) - lage(x[0])).toFixed(2)}%"></i>`).join('')}${t === heute() && nun >= a && nun <= b ? `<b class="jetzt" data-a="${a}" data-b="${b}" style="left:${lage(nun)}%"></b>` : ''}</span>`;
+    };
+    const bildchen = e => e.art === 'grund' ? wochensym[e.g] : e.art === 'fest' ? 'Feiertag' : e.art === 'nach' ? 'Einlesen' : '';
+    const mitBahn = e => e.r && e.r.von !== undefined;
     const zeile = (e, t, i, erste) => {
       const n = TAGE[i], zeit = e.zeit ? `${esc(e.zeit[0])}–${esc(e.zeit[1])}` : '', wert = e.wert || (e.art === 'arbeit' && e.ohne ? '–' : e.min || e.art === 'grund' ? std(e.min || 0) : ''), wer = e.roh ? e.wer : esc(e.wer);
       const wort = [n + ' ' + kurz(t), t === heute() && 'heute', e.fest, e.wer.replace('&shy;', ''), (e.unten || '').replace(/<[^>]+>/g, ''), zeit.replace('–', ' bis '), e.pause && e.pause + ' Minuten Pause', wert && (/\d/.test(wert) ? wert + ' Stunden' : wert)].filter(Boolean).join(', ');
-      return `<li class="tz-reihe${erste ? ' erste' : ''}${t === heute() ? ' heute' : ''}"><button type="button" class="tz t-${e.art}${e.g ? ' g-' + e.g : ''} ohne-u" ${e.firma ? u(e.firma) : ''} data-akt="tagauf" data-t="${t}"${e.id ? ` data-id="${e.id}"` : ''} aria-label="${wort}"><span class="tz-tag">${erste ? `<b>${n.slice(0, 2)}</b><span>${new Date(t).getUTCDate()}.</span>` : ''}</span><i class="streif ohne-u" ${e.firma ? u(e.firma) : ''}></i><span class="tz-wer"><span class="tz-name">${wer}</span>${e.unten || e.fest ? `<span class="tz-unten">${[e.unten, e.fest].filter(Boolean).join(' · ')}</span>` : ''}</span>${e.faellt || e.art === 'leer' || e.art === 'fest' ? '' : `<span class="tz-zeit">${zeit}</span><span class="tz-pause">${e.pause || ''}</span><span class="tz-std">${wert}</span>`}</button>${e.faellt ? `<button type="button" class="k k-weich k-klein" data-akt="feier" data-t="${t}" aria-label="Dienst am ${tagkurz(t)} fällt wegen des Feiertags aus">Fällt aus</button>` : ''}</li>`;
+      return `<li class="tz-reihe${erste ? ' erste' : ''}${t === heute() ? ' heute' : ''}"><button type="button" class="tz t-${e.art}${e.g ? ' g-' + e.g : ''}${mitBahn(e) ? ' mit-bahn' : ''} ohne-u" ${e.firma ? u(e.firma) : ''} data-akt="tagauf" data-t="${t}"${e.id ? ` data-id="${e.id}"` : ''} aria-label="${wort}"><span class="tz-tag">${erste ? `<b>${n.slice(0, 2)}</b><span>${new Date(t).getUTCDate()}.</span>` : ''}</span><i class="streif ohne-u" ${e.firma ? u(e.firma) : ''}></i>${bildchen(e) ? `<span class="tz-bild">${sym(bildchen(e), 22)}</span>` : ''}<span class="tz-wer"><span class="tz-name">${wer}</span>${e.unten || e.fest ? `<span class="tz-unten">${[e.unten, e.fest].filter(Boolean).join(' · ')}</span>` : ''}</span>${e.faellt || e.art === 'leer' || e.art === 'fest' ? '' : `<span class="tz-zeit">${zeit}</span><span class="tz-pause">${e.pause || ''}</span><span class="tz-std">${wert}</span>`}${mitBahn(e) ? bahn(e.r, t) : ''}</button>${e.faellt ? `<button type="button" class="k k-weich k-klein" data-akt="feier" data-t="${t}" aria-label="Dienst am ${tagkurz(t)} fällt wegen des Feiertags aus">Fällt aus</button>` : ''}</li>`;
     };
-    return `<section class="tafel" aria-label="Deine Woche"><div class="tz tz-kopf" aria-hidden="true"><span>Tag</span><i></i><span>Einsatz</span><span>Zeit</span><span class="tz-pause">Pause</span><span class="tz-std">Std.</span></div><ul>${ALLE7.flatMap(i => tafelzeilen(woche + i * TAG).map((e, k) => zeile(e, woche + i * TAG, i, !k))).join('')}</ul><p class="tz-summe"><span>Zusammen</span><span>${std(ges)}</span></p></section>`;
+    return `<section class="tafel" aria-label="Deine Woche"><div class="tz tz-kopf" aria-hidden="true"><span>Tag</span><i></i><span>Einsatz</span><span>Zeit</span><span class="tz-pause">Pause</span><span class="tz-std">Std.</span>${rs.length ? `<span class="tz-skala">${linien.map(m => `<span style="left:${lage(m)}%">${m / 60 % 24}</span>`).join('')}</span>` : ''}</div><ul>${ALLE7.flatMap(i => tage[i].map((e, k) => zeile(e, woche + i * TAG, i, !k))).join('')}</ul><p class="tz-summe"><span>Zusammen</span><span>${std(ges)}</span></p></section>`;
   }
 
   const ERKLAERT = { ohne: 'Deine Firma hat keinen Einsatz für dich.', urlaub: 'Du hast bezahlten Urlaub.', krank: 'Du bist krankgemeldet.', abgelehnt: 'Du hast einen Einsatz selbst abgelehnt (Fehltag entschuldigt). Der Tag zählt 0 Stunden und wird vom Lohn abgezogen.', ausgleich: 'Du hast frei, weil du dafür am Wochenende arbeitest. Der Tag zählt 0 Std., dein fester Lohn bleibt gleich.', frei: 'Du hast einfach frei. Der Tag zählt 0 Std., die Stunden gehen also von deinem Stundenkonto ab. Dein fester Lohn bleibt gleich.' };
@@ -884,8 +861,7 @@
       ${jetzt ? grussZeile() : ''}
       ${nachWoche(woche) ? `<div class="zeile uebernommen"><span class="rund">${sym('Einlesen')}</span><span class="mitte"><span class="stark block">Aus der Abrechnung übernommen</span><span class="klein leise block">${ALLE7.filter(i => nachMin(woche + i * TAG)).map(i => `${TAGE[i].slice(0, 2)} ${std(nachMin(woche + i * TAG))}`).join(', ')}&nbsp;Std.</span></span><button type="button" class="k k-leer k-klein" data-akt="nachweg">Entfernen</button></div>` : ''}
       ${liste.length ? `${abschnitt('Stundenzettel', `<button type="button" class="k k-leer k-klein" data-akt="neu">${sym('Plus', 20)}Neuer Zettel</button>`)}<div class="liste">${liste.map(wischkarte).join('')}</div>${fertig.length > 1 ? `<div class="doppelt"><button type="button" class="k k-weich" data-akt="allevorschau">Vorher ansehen</button><button type="button" class="k k-voll" data-akt="alle">${fertig.length} PDFs verschicken</button></div>` : ''}` : ''}
-      ${eingerichtet ? aufgaben : ''}${pruefliste()}${jetzt ? kmReihe() : ''}
-      <details class="bildklappe" data-auf="wochenbild"${auf.wochenbild ? ' open' : ''}><summary class="zeile zeile-frei"><span class="mitte stark">Wochenbild mit Uhrzeiten</span>${sym('Auf', 22)}</summary>${wochenbild(liste)}</details></div>${ansicht.id !== undefined ? blattTag(zettel()) : blattLeer()}`;
+      ${eingerichtet ? aufgaben : ''}${pruefliste()}${jetzt ? kmReihe() : ''}</div>${ansicht.id !== undefined ? blattTag(zettel()) : blattLeer()}`;
   }
   // Der Zettel als Blatt Papier: So sieht ihn auch der Kunde. Unterschriften werden nur gezeichnet, nicht zusätzlich gespeichert.
   const wochenraum = z => `${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}`;
@@ -2922,7 +2898,7 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
   const grussZeile = () => `<section id="gruss" class="stapel" aria-label="Heute">${grussInnen()}</section>`;
   setInterval(() => {
     const e = $('#gruss'); if (!e || document.hidden) return; e.innerHTML = grussInnen();
-    const j = $('.jetzt'), d = new Date(); if (j) j.style.top = Math.min(100, (d.getHours() * 60 + d.getMinutes() - j.dataset.a) / (j.dataset.b - j.dataset.a) * 100) + '%'; // Strich „jetzt“ im Wochenbild wandert mit
+    const j = $('.jetzt'), d = new Date(); if (j) j.style.left = Math.min(100, (d.getHours() * 60 + d.getMinutes() - j.dataset.a) / (j.dataset.b - j.dataset.a) * 100) + '%'; // Strich „jetzt“ in der Wochentabelle wandert mit
   }, 30000);
 
   // Ist die große Zahl weggescrollt, wird der Kopf von Woche und Monat zur kleinen Zeile (siehe html.gerollt)
