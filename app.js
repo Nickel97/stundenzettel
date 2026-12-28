@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 59; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 60; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -798,7 +798,7 @@
     let knoepfe;
     if (e.art === 'plan') { const g = `data-id="${e.pid}"`; knoepfe = t > h ? kKnoepfe([...wege, aendern], !!wege.length) : offen1 && wege.length ? kKnoepfe([...wege, aendern]) + kKnoepfe([['So gearbeitet', `data-akt="sogearbeitet" ${g}`], ['Andere Zeit', `data-akt="andereZeit" ${g}`]], false) : kKnoepfe([['So gearbeitet', `data-akt="sogearbeitet" ${g}`], ['Andere Zeit', `data-akt="andereZeit" ${g}`], aendern]); }
     else {
-      const oeffne = ['Zettel ansehen', `data-akt="oeffne" ${d}`], schritt = e.r.fehler ? ['Ergänzen', aendern[1]] : erledigt(z) ? oeffne : bereit(z) ? ['Verschicken', `data-akt="kteile" ${d}`] : problem(z) ? ['Zettel ergänzen', `data-akt="oeffne" ${d}`] : !z.sigM ? ['Unterschreiben', `data-akt="zich" ${d}`] : !z.sigK ? ['Unterschrift holen', `data-akt="zkunde" ${d}`] : oeffne;
+      const oeffne = ['Zettel ansehen', `data-akt="oeffne" ${d}`], schritt = e.r.fehler ? ['Ergänzen', aendern[1]] : erledigt(z) ? oeffne : bereit(z) ? ['Verschicken', `data-akt="kteile" ${d}`] : problem(z) ? ['Zettel ergänzen', `data-akt="oeffne" ${d}`] : !z.sigM ? z.sigK ? ['Unterschreiben', `data-akt="zich" ${d}`] : ['Woche fertig', `data-akt="wochefertig" ${d}`] : !z.sigK ? ['Unterschrift holen', `data-akt="zkunde" ${d}`] : oeffne;
       knoepfe = (wege.length ? kKnoepfe(wege, false) : '') + kKnoepfe([schritt, e.r.fehler || erledigt(z) && z.sigK ? null : z.sigK ? ['Zettel', `data-akt="oeffne" ${d}`] : aendern]);
     }
     const heuteteil = heuteInnen(e); if (Math.abs(t - h) <= TAG) heuteOffen = e;
@@ -932,7 +932,7 @@
   // Ein Zettel in der Woche: Stand und immer genau ein nächster Schritt, alles andere steckt hinter „…“
   function zettelreihe(z) {
     const p = problem(z), [ton, zeichen, text] = zettelstand(z), knopf = (akt, wort) => `<button type="button" class="k k-weich k-klein" data-akt="${akt}" data-id="${z.id}">${wort}</button>`;
-    const schritt = erledigt(z) ? '' : bereit(z) ? knopf('kteile', 'Verschicken') : p ? knopf('oeffne', 'Ergänzen') : !z.sigM ? knopf('zich', 'Unterschreiben') : !z.sigK ? knopf('zkunde', 'Kunde unterschreibt') : knopf('oeffne', 'Öffnen');
+    const schritt = erledigt(z) ? '' : bereit(z) ? knopf('kteile', 'Verschicken') : p ? knopf('oeffne', 'Ergänzen') : !z.sigM ? z.sigK ? knopf('zich', 'Unterschreiben') : knopf('wochefertig', 'Woche fertig') : !z.sigK ? knopf('zkunde', 'Kunde unterschreibt') : knopf('oeffne', 'Öffnen');
     return `<div class="zreihe"><button type="button" class="zettelkarte" data-akt="oeffne" data-id="${z.id}">${kz(z.kunde)}<span class="mitte"><span class="stark block name">${esc(z.kunde.trim()) || 'Ohne Namen'}</span><span class="klein block"><span>${std(summe(z))}&nbsp;Std.</span> · <span class="U-stand ${ton}">${text}</span></span></span></button>${schritt}<button type="button" class="k k-symbol mehr" data-akt="kmenue" data-id="${z.id}" aria-label="Mehr zu ${esc(z.kunde.trim()) || 'diesem Zettel'}">${sym('Mehr')}</button></div>`;
   }
   function vWoche() {
@@ -954,20 +954,6 @@
       ${jetzt ? kmReihe() : ''}</div>`;
   }
   const wochenraum = z => `${kurz(z.mo)} – ${datum(z.mo + 6 * TAG)}`;
-  function blatt(z, recht) {
-    const feld = (wer, s, k) => `<div><div class="sigraum">${s && s.s ? `<canvas data-sig="${k}" aria-hidden="true"></canvas>` : s ? `<span class="D-stempel">${sym('Erledigt', 24)}Fertig</span>` : ''}</div><p class="klein sigwer">${wer}${s ? `<br><span class="leise">${s.datum}</span>${!s.s ? `<br><span class="leise">Fertig am ${z.fertigAm || s.datum}</span>` : ''}` : ''}</p></div>`;
-    const zeile = (t, i) => {
-      if (!t) return '';
-      const r = rechne(t), p = t.p.filter(p => p[0] && p[1]), pmin = (r.teile || []).reduce((x, y) => x + y[1] - y[0], 0);
-      return `<tr><td><span class="stark">${TAGE[i].slice(0, 2)}</span><br><span class="klein leise">${kurz(z.mo + i * TAG)}</span></td><td>${r.ohne ? '' : `<span class="zeitspanne">${esc(t.von)}&nbsp;– ${esc(t.bis)}</span>`}${t.sonst ? `<div class="klein leise sonsttext">${esc(t.sonst)}</div>` : ''}</td><td>${p.length ? `${pmin}&nbsp;Min.${p.map(p => `<br><span class="klein leise zeitspanne">${esc(p[0])}&nbsp;– ${esc(p[1])}</span>`).join('')}` : ''}</td><td class="stark">${r.ohne ? '' : std(r.min)}</td></tr>`;
-    };
-    return `<article class="D-papier papierblatt${recht ? ' weit' : ''}" aria-label="Stundenzettel ${esc(z.kunde)}, KW ${kw(z.mo).nr}"><svg aria-hidden="true" class="D-ecke" width="30" height="30" viewBox="0 0 30 30"><path d="M-1-1H31V31z" class="eckgrund"/><path d="M0 0 30 30H8a8 8 0 0 1-8-8z" class="D-knick"/></svg>
-      <p class="papierkopf"><span class="${recht ? 'titel' : 'stark'}">Stundenzettel KW&nbsp;${kw(z.mo).nr}</span><br><span class="leise">${wochenraum(z)}</span></p>
-      <h2 class="${recht ? 'zahl-klein' : 'titel'}">${esc(z.kunde)}</h2>${z.ort ? `<p>${esc(z.ort)}</p>` : ''}<p class="papiermit"><span class="leise">Mitarbeiter</span> <span class="stark">${esc(daten.name)}</span></p>
-      <table class="D-tab${recht ? ' D-weit' : ''}"><thead><tr><th scope="col">Tag</th><th scope="col">Zeit</th><th scope="col">Pause</th><th scope="col">Std.</th></tr></thead><tbody>${z.tage.map(zeile).join('')}</tbody></table><div class="D-strich"></div>
-      <p class="papiersumme"><span class="titel">Gesamt</span><span><span class="${recht ? 'zahl-mittel' : 'zahl-klein'}">${std(summe(z))}</span> <span class="${recht ? 'titel' : 'stark'}">Std.</span></span></p>
-      ${recht ? `<p class="klein recht">${RECHT}</p>` : `<div class="sigfelder">${feld('Mitarbeiter', z.sigM, 'm')}${feld('Kunde', z.sigK, 'k')}</div>`}</article>`;
-  }
 
   // Was fehlt, damit der Kunde unterschreiben kann? Liste aus HTML-Zeilen; ein noch ganz leerer Zettel gilt nicht als Fehler.
   function zettelLuecken(z) {
@@ -1030,12 +1016,12 @@
   const zetteltabelle = z => `<div class="ka bl" data-kk="blatt"><div class="r ko" aria-hidden="true"><span>Tag</span><span>Von</span><span>Bis</span><span>Pause</span><span>Std.</span></div>${z.tage.map((t, i) => tagZeile(z, t, i)).join('')}<div class="r su2"><span>Zusammen</span><b id="gesamt">${std(summe(z))} Std.</b></div></div>`;
   // Der offene Kasten unter der Tabelle: Was fehlt noch, beide Unterschriften, der nächste Schritt
   function zettelBox(z) {
-    const n = zettelLuecken(z).length, p = problem(z), titel = z.geteilt ? 'Fertig und verschickt' : z.abgegeben ? 'Abgegeben' : z.sigK && z.sigM ? 'Fertig unterschrieben' : z.sigK ? 'Deine Unterschrift fehlt' : !z.kunde.trim() ? 'Kunde fehlt noch' : p ? 'Noch nicht fertig' : !z.sigM ? 'Bitte unterschreiben' : 'Der Kunde fehlt noch';
-    const satz = z.geteilt ? 'Die Unterschrift des Kunden steht nur noch im PDF, nicht mehr in der App.' : z.abgegeben ? 'Du hast diesen Zettel schon abgegeben. Die Zeiten kannst du weiter ändern.' : n ? `Es ${n === 1 ? 'fehlt noch 1 Angabe' : `fehlen noch ${n} Angaben`}. Danach kann der Kunde unterschreiben.` : p && !z.sigK ? 'Trag zuerst einen Tag ein.' : '';
+    const n = zettelLuecken(z).length, p = problem(z), titel = z.geteilt ? 'Fertig und verschickt' : z.abgegeben ? 'Abgegeben' : z.sigK && z.sigM ? 'Fertig unterschrieben' : z.sigK ? 'Deine Unterschrift fehlt' : !z.kunde.trim() ? 'Kunde fehlt noch' : p ? 'Noch nicht fertig' : !z.sigM ? 'Woche hier fertig?' : 'Der Kunde fehlt noch';
+    const satz = z.geteilt ? 'Die Unterschrift des Kunden steht nur noch im PDF, nicht mehr in der App.' : z.abgegeben ? 'Du hast diesen Zettel schon abgegeben. Die Zeiten kannst du weiter ändern.' : n ? `Es ${n === 1 ? 'fehlt noch 1 Angabe' : `fehlen noch ${n} Angaben`}. Danach kann der Kunde unterschreiben.` : p && !z.sigK ? 'Trag zuerst einen Tag ein.' : !z.sigM && !z.sigK ? 'Dann unterschreibst du mit einem Tipp, und der Kunde prüft deine Stunden und unterschreibt.' : '';
     const strich = (s, k, wer) => `<div><span>${s && s.s ? `<canvas data-sig="${k}" aria-hidden="true"></canvas>` : s ? 'Fertig' : ''}</span>${wer}${s ? `<small>${s.datum}</small>` : ''}</div>`;
     const knoepfe = z.sigK ? z.geteilt ? kKnoepfe([['Zur Woche', 'data-akt="woche"'], ['Ändern', 'data-akt="aendern"']]) : z.sigM ? kKnoepfe([['Verschicken', 'data-akt="teile"'], ['PDF ansehen', 'data-akt="vorschau"']]) + kKnoepfe([['Zeiten ändern', 'data-akt="aendern"']], false) : kKnoepfe([['Unterschreiben', 'data-akt="ichrein"'], ['Ändern', 'data-akt="aendern"']])
       : z.abgegeben ? kKnoepfe([['Doch noch unterschreiben lassen', 'data-akt="nichtabgegeben"']], false)
-      : kKnoepfe(!z.sigM && !p ? [['Unterschreiben', 'data-akt="ichrein"'], ['Kunde unterschreibt', 'data-akt="kunde"']] : [['Kunden unterschreiben lassen', 'data-akt="kunde"']]) + kKnoepfe([['PDF ansehen', 'data-akt="vorschau"'], z.sigM && ['Meine entfernen', 'data-akt="ichraus" aria-label="Deine Unterschrift entfernen"']], false) + `<div class="wa eins"><button type="button" data-akt="teile">Ohne Kundenunterschrift verschicken</button><button type="button" data-akt="abgegeben">Schon abgegeben, keine Unterschrift nötig</button></div>`;
+      : kKnoepfe([z.sigM ? ['Kunden unterschreiben lassen', 'data-akt="kunde"'] : ['Woche fertig', `data-akt="wochefertig" data-id="${z.id}"`]]) + kKnoepfe([['PDF ansehen', 'data-akt="vorschau"'], !z.sigM ? !p && ['Nur ich unterschreibe', 'data-akt="ichrein"'] : ['Meine entfernen', 'data-akt="ichraus" aria-label="Deine Unterschrift entfernen"']], false) + `<div class="wa eins"><button type="button" data-akt="teile">Ohne Kundenunterschrift verschicken</button><button type="button" data-akt="abgegeben">Schon abgegeben, keine Unterschrift nötig</button></div>`;
     return `<h2>${titel}</h2>${satz ? `<p class="lb">${satz}</p>` : ''}${z.abgegeben && !z.sigM && !z.sigK ? '' : `<div class="un sigliste">${strich(z.sigM, 'm', 'Du')}${strich(z.sigK, 'k', 'Kunde')}</div>`}${knoepfe}${z.sigK ? '<p class="lb nachsatz">Nach dem Ändern müsst ihr beide noch einmal unterschreiben.</p>' : ''}`;
   }
 
@@ -1054,17 +1040,32 @@
       <div id="zfehlt">${lueckenKasten(z)}</div>${zetteltabelle(z)}<section class="ka of" data-kk="stand" id="zfuss">${zettelBox(z)}</section>${wege}</div>${blattTag(z)}`;
   }
 
+  // Zettel desselben Unternehmens in derselben Woche, die der Kunde zusammen mit z unterschreibt (z zuerst)
+  const geschwister = z => [z, ...daten.zettel.filter(x => x !== z && x.mo === z.mo && nk(x.kunde) === nk(z.kunde) && nk(x.ort) === nk(z.ort) && !x.sigK && !erledigt(x) && x.tage.some(Boolean))];
+  const dabei = () => (ansicht.ids || [ansicht.id]).map(id => daten.zettel.find(z => z.id === id)).filter(Boolean);
+
+  // Kundenansicht: jeder Tag mit Beginn, Ende, Pausen und Stunden. Danach kommt die Unterschrift
   function vPruefen() {
-    const z = zettel();
-    return kopf('Bitte prüfen', '', 'abbruch') + `<div class="pruefseite">${blatt(z, true)}<p class="klein leise">Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.</p></div>
-      <div class="fest auf-feld"><button type="button" class="k k-voll k-gross" data-akt="stift">${sym('Unterschrift', 22)}Jetzt unterschreiben</button></div>`;
+    const z = zettel(), alle = dabei(), l = alle.flatMap(x => x.tage.map((t, i) => t && { t, i, r: rechne(t) }).filter(Boolean)).sort((x, y) => x.i - y.i || (x.r.von || 0) - (y.r.von || 0)), zeit = l.filter(x => !x.r.ohne);
+    const von = Math.min(...zeit.map(x => x.r.von)), bis = Math.max(...zeit.map(x => x.r.bis)), p = m => (m - von) / (bis - von) * 100, lage = (x, y) => `left:${p(x).toFixed(2)}%;width:${(p(y) - p(x)).toFixed(2)}%`;
+    const tag = ({ t, i, r }) => {
+      const wann = `<div class="pr-tag"><b>${TAGE[i]}</b><span>${kurz(z.mo + i * TAG)}</span></div>`; if (r.ohne) return `<li>${wann}<p>${esc(t.sonst)}</p></li>`;
+      const pausen = t.p.filter(x => x[0] && x[1]).map(x => `<span class="zeitspanne">${esc(x[0])} bis ${esc(x[1])}</span>`), dauer = r.teile.reduce((x, y) => x + y[1] - y[0], 0);
+      return `<li>${wann}<div class="pr-zeit"><b>${esc(t.von)} bis ${esc(t.bis)}</b><b>${std(r.min)}&nbsp;Std.</b></div>
+        <div class="pr-balken" aria-hidden="true"><i style="${lage(r.von, r.bis)}"></i>${r.teile.map(x => `<u style="${lage(...x)}"></u>`).join('')}</div>
+        <p>${pausen.length ? `Pause ${pausen.join(' und ')} (${dauer}&nbsp;Min.)` : 'Keine Pause'}${r.bis > 1440 ? `, Ende am ${TAGE[(i + 1) % 7]}` : ''}</p>${t.sonst ? `<p>${esc(t.sonst)}</p>` : ''}</li>`;
+    };
+    return kopf('Stunden prüfen', '', 'abbruch') + `<div class="pruefseite pr"><section class="ka"><h2>${esc(z.kunde)}</h2>${z.ort ? `<p>${esc(z.ort)}</p>` : ''}<p>Woche ${kw(z.mo).nr}, ${wochenraum(z)}</p><p>Gearbeitet hat <b>${esc(daten.name)}</b></p></section>
+      <ul class="ka pr-tage">${l.map(tag).join('')}<li class="pr-summe"><b>Zusammen</b><b>${std(alle.reduce((x, y) => x + summe(y), 0))}&nbsp;Std.</b></li></ul>
+      <p class="klein recht">${RECHT}</p><p class="klein leise">${alle.length > 1 ? `Die Unterschrift gilt für die ${alle.length} Stundenzettel dieser Woche und wird aus der App gelöscht, sobald die PDFs verschickt sind.` : 'Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.'}</p></div>
+      <div class="fest auf-feld"><button type="button" class="k k-voll k-gross" data-akt="stift">Weiter zur Unterschrift</button></div>`;
   }
 
   // Ganzer Bildschirm im Querformat. Wird das iPhone hochkant gehalten (oder ist die
   // Drehsperre an), dreht das CSS den Inhalt; siehe „.quer“ und stelle().
   function vStift() {
     const z = ansicht.art === 'stift' && zettel();
-    return `<div class="quer"><div class="querblatt"><header class="querkopf"><button type="button" class="stark" data-akt="abbruch">Abbrechen</button><h1>${z ? `${esc(z.kunde)}, KW&nbsp;${kw(z.mo).nr}, ${std(summe(z))}&nbsp;Std.` : 'Deine Unterschrift'}</h1><button type="button" class="k k-klein neuansetzen" data-akt="wisch">${sym('Rueckgaengig', 22)}Neu ansetzen</button></header>
+    return `<div class="quer"><div class="querblatt"><header class="querkopf"><button type="button" class="stark" data-akt="abbruch">Abbrechen</button><h1>${z ? `${esc(z.kunde)}, KW&nbsp;${kw(z.mo).nr}, ${std(dabei().reduce((x, y) => x + summe(y), 0))}&nbsp;Std.` : 'Deine Unterschrift'}</h1><button type="button" class="k k-klein neuansetzen" data-akt="wisch">${sym('Rueckgaengig', 22)}Neu ansetzen</button></header>
       <div class="pad D-papier"><canvas aria-label="Feld für die Unterschrift"></canvas><span class="kreuz" aria-hidden="true">${sym('Schliessen', 28)}</span><span class="padlinie" aria-hidden="true"></span><span class="padunter leise" aria-hidden="true"><span>Unterschrift</span><span>${datum(heute())}</span></span></div>
       <div class="querfuss"><p class="sagtfeld">${sym('Dringend')}<span class="sagt" role="status">${z ? 'Bitte mit dem Finger auf der Linie unterschreiben.' : 'Unterschreib mit dem Finger auf der Linie.'}</span></p><button type="button" class="k k-voll" data-akt="fertig">${z ? 'Bestätigen' : 'Speichern'}</button></div></div></div>`;
   }
@@ -1652,7 +1653,7 @@
       istIOS && !alsApp && ['Auf den Home-Bildschirm legen', 'Tippe unten auf „Teilen“ und dann auf „Zum Home-Bildschirm“. Öffne die App danach immer von dort.'],
       ['Einrichten', 'Trag deinen Namen ein und unterschreibe mit dem Finger. Wähle einmal das leere PDF „Zeitnachweise“ von LeViva aus.'],
       ['Stunden eintragen', 'Tippe in der Woche auf einen Tag, dann auf die Firma und die Zeit. Den Stundenzettel legt die App dabei selbst an. Zur nächsten Woche kannst du wischen.'],
-      ['Unterschreiben lassen', 'Tippe auf „Kunden unterschreiben lassen“ und gib dem Kunden dein Handy. Er prüft die Stunden und unterschreibt mit dem Finger.'],
+      ['Unterschreiben lassen', 'Bist du bei einem Unternehmen für die Woche durch, tippe auf „Woche fertig“ und gib dem Kunden dein Handy. Er prüft Zeiten und Pausen und unterschreibt mit dem Finger. Deine Unterschrift setzt die App ein.'],
       ['PDF verschicken', 'Tippe auf „Verschicken“. Schick es deiner Firma und heb es selbst auf. Dann löscht die App die Kundenunterschrift.'],
       ['Sicherung machen', 'Speichere ab und zu eine Sicherung in den Einstellungen (oben auf „Mehr“). Ist das Handy weg, sind sonst auch deine Zettel weg.']].filter(Boolean);
     const satz = 'Zeiten eintragen, unterschreiben lassen, PDF verschicken.', da = ansicht.zurueck;
@@ -2416,6 +2417,15 @@
       const z = ansicht.zurueck; if (z.art === 'woche') woche = montag(l.tage[0]); ansicht = z; zeige(); meldeRueck(k ? `${GRUND[k][0]} an ${n === 1 ? '1 Tag' : n + ' Tagen'} eingetragen.` : `${n === 1 ? '1 Eintrag' : n + ' Einträge'} entfernt.`, vorher);
     },
     zkunde(b) { ansicht = { art: 'zettel', id: b.dataset.id }; woche = zettel().mo; offen = -1; tu.kunde(); if (ansicht.art === 'zettel') zeige(); },
+    // „Woche fertig“: Der Nutzer hält die Woche bei diesem Unternehmen für fertig. Eigene Unterschrift einsetzen, dann prüft und unterschreibt der Kunde.
+    async wochefertig(b) {
+      const z = daten.zettel.find(x => x.id === b.dataset.id); if (!z) return;
+      if (!daten.sig && !problem(z)) { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); return; }
+      if (ansicht.art !== 'zettel') { ansicht = { art: 'zettel', id: z.id }; woche = z.mo; offen = -1; zeige(); }
+      await tu.kunde(null, true); if (ansicht.art !== 'kunde') return;
+      const neu = dabei().filter(x => !x.sigM); for (const x of neu) x.sigM = { datum: datum(heute()), s: daten.sig };
+      if (!speichern()) for (const x of neu) x.sigM = null;
+    },
     // eigene Unterschrift direkt aus der Woche einsetzen, ohne den Zettel zu öffnen
     zich(b) {
       const z = daten.zettel.find(x => x.id === b.dataset.id); if (!z) return; const p = problem(z); if (p) { melde(p); return; }
@@ -2604,23 +2614,27 @@
       z.sigM = { datum: datum(heute()), s: daten.sig }; speichern(); zeige(false); schreibeSig('m'); if (z.sigK) haken();
     },
     ichraus() { zettel().sigM = null; speichern(); zeige(false); },
-    async kunde() {
+    // Mehrere Zettel desselben Unternehmens in einer Woche: eine Unterschrift für alle. Ohne „Woche fertig“ nur die, die der Nutzer genauso weit hat
+    async kunde(b, fertig) {
       const z = zettel(), p = problem(z); if (p) { zeigeProblem(z, p); return; }
-      const knapp = [...(geprueftOk.get(z.id) === pruefSpur(z) ? [] : auffaellig(z)), ...z.tage.flatMap((x, i) => !x ? [] : [pausenhinweis(x) && 'Zu wenig Pause eingetragen.', ...zeithinweise(z.mo + i * TAG, z)].filter(Boolean).map(h => `${TAGE[i]}: ${h}`))];
-      if (knapp.length && !await frage('Bitte noch einmal ansehen', knapp.join('\n\n'), 'Trotzdem weiter', 'Zeiten prüfen', 'sanft')) return;
-      geprueftOk.set(z.id, pruefSpur(z));
-      ansicht = { art: 'kunde', id: z.id }; zeige();
+      let alle = geschwister(z).filter(x => fertig === true || !x.sigM === !z.sigM); const halb = alle.filter(problem);
+      if (halb.length && !await frage('Zweiter Zettel nicht fertig', `Für ${z.kunde.trim()} gibt es in dieser Woche noch einen Zettel, auf dem etwas fehlt. Er wird jetzt nicht mit unterschrieben.`, 'Trotzdem weiter', 'Abbrechen', 'sanft')) return;
+      alle = alle.filter(x => !halb.includes(x));
+      const knapp = alle.flatMap(z => [...(geprueftOk.get(z.id) === pruefSpur(z) ? [] : auffaellig(z)), ...z.tage.flatMap((x, i) => !x ? [] : [pausenhinweis(x) && 'Zu wenig Pause eingetragen.', ...zeithinweise(z.mo + i * TAG, z)].filter(Boolean).map(h => `${TAGE[i]}: ${h}`))]);
+      if (knapp.length && !await frage('Bitte noch einmal ansehen', [...new Set(knapp)].join('\n\n'), 'Trotzdem weiter', 'Zeiten prüfen', 'sanft')) return;
+      for (const x of alle) geprueftOk.set(x.id, pruefSpur(x));
+      ansicht = { art: 'kunde', id: z.id, ids: alle.map(x => x.id) }; zeige();
     },
     ich() { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); },
-    abbruch() { ansicht = ansicht.art === 'stift' ? { art: 'kunde', id: ansicht.id } : ansicht.art === 'kunde' ? { art: 'zettel', id: ansicht.id } : ansicht.zurueck; zeige(); },
-    stift() { ansicht = { art: 'stift', id: ansicht.id }; zeige(); },
+    abbruch() { ansicht = ansicht.art === 'stift' ? { art: 'kunde', id: ansicht.id, ids: ansicht.ids } : ansicht.art === 'kunde' ? { art: 'zettel', id: ansicht.id } : ansicht.zurueck; zeige(); },
+    stift() { ansicht = { art: 'stift', id: ansicht.id, ids: ansicht.ids }; zeige(); },
     wisch() { striche = []; male($('.pad canvas'), striche); },
     fertig() {
       if (!genug(striche)) { $('.sagt').textContent = 'Hier fehlt noch die Unterschrift.'; wackle($('.pad')); return; }
       if (ansicht.art === 'ich') { daten.sig = striche; if (speichern()) tu.abbruch(); return; }
-      const z = zettel(); z.sigK = { datum: datum(heute()), s: striche }; merkeKunde(z);
-      if (!speichern()) { z.sigK = null; return; }
-      ansicht = { art: 'zettel', id: z.id }; zeige(); schreibeSig('k'); if (z.sigM) haken(); melde('Unterschrift gespeichert.');
+      const z = zettel(), alle = dabei(); for (const x of alle) x.sigK = { datum: datum(heute()), s: striche }; merkeKunde(z);
+      if (!speichern()) { for (const x of alle) x.sigK = null; return; }
+      ansicht = { art: 'zettel', id: z.id }; zeige(); schreibeSig('k'); if (z.sigM) haken(); melde(alle.length > 1 ? `Unterschrift für ${alle.length} Zettel gespeichert.` : 'Unterschrift gespeichert.');
     },
     async aendern() {
       const z = zettel(); if (!await frage('Zettel ändern?', 'Beide Unterschriften werden entfernt. Der Kunde muss danach neu unterschreiben.', 'Ändern', 'Abbrechen', 'gefahr')) return;

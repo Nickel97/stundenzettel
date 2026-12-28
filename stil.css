@@ -2543,3 +2543,14 @@ html.gerollt .sz :is(.kopf, .kopf-klein) { box-shadow: 0 1px 0 color-mix(in srgb
 .sz .kn > .v { flex-grow: 1.35; } .sz .I-legende i, .sz .I-k { border-radius: 4px; }
 .sz .tagblatt.drin { z-index: auto; } .sz .suchfeld .feld-kasten { background: var(--platte); }
 @media (prefers-color-scheme: dark) { .sz .reiter button[aria-selected="true"] { background: var(--mulde); } }
+
+/* Prüfseite für den Kunden (ab Version 60) */
+.sz .pr { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; gap: 12px; align-content: start; } .sz .pr .ka { margin: 0; padding: 16px; } .sz .pr section p { margin: 2px 0 0; color: var(--leise); } .sz .pr section p b { color: var(--text, inherit); }
+.sz .pr h2 { margin: 0; font-size: calc(22 * var(--p)); font-weight: 800; line-height: 1.2; }
+.sz .pr-tage { display: block; list-style: none; } .sz .pr-tage li { padding: 13px 0; border-top: 1px solid var(--linie); } .sz .pr-tage li:first-child { border: 0; padding-top: 0; } .sz .pr-tage li:last-child { padding-bottom: 0; }
+.sz .pr-tag, .sz .pr-zeit, .sz .pr-summe { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; } .sz .pr-tag { font-size: calc(15 * var(--p)); } .sz .pr-tag span, .sz .pr-tage p { color: var(--leise); }
+.sz .pr-zeit { margin-top: 3px; font-size: calc(19 * var(--p)); font-weight: 800; font-variant-numeric: tabular-nums; } .sz .pr-tage p { margin: 6px 0 0; font-size: calc(15 * var(--p)); }
+.sz .pr-summe { font-size: calc(20 * var(--p)); }
+.sz .pr-balken { position: relative; height: 8px; margin-top: 8px; border-radius: 4px; background: var(--sanft); } .sz .pr-balken i, .sz .pr-balken u { position: absolute; top: 0; height: 100%; } .sz .pr-balken i { border-radius: 4px; background: var(--haupt); } .sz .pr-balken u { background: var(--platte); }
+.sz .pr > p { margin: 0 4px; }
+.sz :is(.pr-tag, .pr-zeit, .pr-summe) { flex-wrap: wrap; } .sz :is(.pr-tag, .pr-zeit, .pr-summe) > * { white-space: nowrap; }
