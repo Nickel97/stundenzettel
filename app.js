@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 60; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 61; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -1021,7 +1021,7 @@
     const strich = (s, k, wer) => `<div><span>${s && s.s ? `<canvas data-sig="${k}" aria-hidden="true"></canvas>` : s ? 'Fertig' : ''}</span>${wer}${s ? `<small>${s.datum}</small>` : ''}</div>`;
     const knoepfe = z.sigK ? z.geteilt ? kKnoepfe([['Zur Woche', 'data-akt="woche"'], ['Ändern', 'data-akt="aendern"']]) : z.sigM ? kKnoepfe([['Verschicken', 'data-akt="teile"'], ['PDF ansehen', 'data-akt="vorschau"']]) + kKnoepfe([['Zeiten ändern', 'data-akt="aendern"']], false) : kKnoepfe([['Unterschreiben', 'data-akt="ichrein"'], ['Ändern', 'data-akt="aendern"']])
       : z.abgegeben ? kKnoepfe([['Doch noch unterschreiben lassen', 'data-akt="nichtabgegeben"']], false)
-      : kKnoepfe([z.sigM ? ['Kunden unterschreiben lassen', 'data-akt="kunde"'] : ['Woche fertig', `data-akt="wochefertig" data-id="${z.id}"`]]) + kKnoepfe([['PDF ansehen', 'data-akt="vorschau"'], !z.sigM ? !p && ['Nur ich unterschreibe', 'data-akt="ichrein"'] : ['Meine entfernen', 'data-akt="ichraus" aria-label="Deine Unterschrift entfernen"']], false) + `<div class="wa eins"><button type="button" data-akt="teile">Ohne Kundenunterschrift verschicken</button><button type="button" data-akt="abgegeben">Schon abgegeben, keine Unterschrift nötig</button></div>`;
+      : kKnoepfe([z.sigM ? ['Kunden unterschreiben lassen', 'data-akt="kunde"'] : ['Woche fertig', `data-akt="wochefertig" data-id="${z.id}"`]]) + kKnoepfe([['PDF ansehen', 'data-akt="vorschau"'], ['Mehr', 'data-akt="zettelmehr"']], false);
     return `<h2>${titel}</h2>${satz ? `<p class="lb">${satz}</p>` : ''}${z.abgegeben && !z.sigM && !z.sigK ? '' : `<div class="un sigliste">${strich(z.sigM, 'm', 'Du')}${strich(z.sigK, 'k', 'Kunde')}</div>`}${knoepfe}${z.sigK ? '<p class="lb nachsatz">Nach dem Ändern müsst ihr beide noch einmal unterschreiben.</p>' : ''}`;
   }
 
@@ -1044,21 +1044,19 @@
   const geschwister = z => [z, ...daten.zettel.filter(x => x !== z && x.mo === z.mo && nk(x.kunde) === nk(z.kunde) && nk(x.ort) === nk(z.ort) && !x.sigK && !erledigt(x) && x.tage.some(Boolean))];
   const dabei = () => (ansicht.ids || [ansicht.id]).map(id => daten.zettel.find(z => z.id === id)).filter(Boolean);
 
-  // Kundenansicht: jeder Tag mit Beginn, Ende, Pausen und Stunden. Danach kommt die Unterschrift
+  // Kundenansicht: ein Blatt mit Tabelle, je Dienst eine Zeile mit Zeit, Pausen und Stunden. Danach kommt die Unterschrift
   function vPruefen() {
-    const z = zettel(), alle = dabei(), l = alle.flatMap(x => x.tage.map((t, i) => t && { t, i, r: rechne(t) }).filter(Boolean)).sort((x, y) => x.i - y.i || (x.r.von || 0) - (y.r.von || 0)), zeit = l.filter(x => !x.r.ohne);
-    const von = Math.min(...zeit.map(x => x.r.von)), bis = Math.max(...zeit.map(x => x.r.bis)), p = m => (m - von) / (bis - von) * 100, lage = (x, y) => `left:${p(x).toFixed(2)}%;width:${(p(y) - p(x)).toFixed(2)}%`;
-    const tag = ({ t, i, r }) => {
-      const wann = `<div class="pr-tag"><b>${TAGE[i]}</b><span>${kurz(z.mo + i * TAG)}</span></div>`; if (r.ohne) return `<li>${wann}<p>${esc(t.sonst)}</p></li>`;
-      const pausen = t.p.filter(x => x[0] && x[1]).map(x => `<span class="zeitspanne">${esc(x[0])} bis ${esc(x[1])}</span>`), dauer = r.teile.reduce((x, y) => x + y[1] - y[0], 0);
-      return `<li>${wann}<div class="pr-zeit"><b>${esc(t.von)} bis ${esc(t.bis)}</b><b>${std(r.min)}&nbsp;Std.</b></div>
-        <div class="pr-balken" aria-hidden="true"><i style="${lage(r.von, r.bis)}"></i>${r.teile.map(x => `<u style="${lage(...x)}"></u>`).join('')}</div>
-        <p>${pausen.length ? `Pause ${pausen.join(' und ')} (${dauer}&nbsp;Min.)` : 'Keine Pause'}${r.bis > 1440 ? `, Ende am ${TAGE[(i + 1) % 7]}` : ''}</p>${t.sonst ? `<p>${esc(t.sonst)}</p>` : ''}</li>`;
+    const z = zettel(), alle = dabei(), l = alle.flatMap(x => x.tage.map((t, i) => t && { t, i, r: rechne(t) }).filter(Boolean)).sort((x, y) => x.i - y.i || (x.r.von || 0) - (y.r.von || 0)), spanne = x => `<span class="spanne">${esc(x[0])}&nbsp;– ${esc(x[1])}</span>`;
+    const zeile = ({ t, i, r }) => {
+      const tag = `<th scope="row">${TAGE[i].slice(0, 2)} <span class="spanne">${kurz(z.mo + i * TAG)}</span></th>`; if (r.ohne) return `<tr>${tag}<td colspan="3" class="pr-text">${esc(t.sonst)}</td></tr>`;
+      const unten = [r.bis > 1440 && 'Ende am ' + TAGE[(i + 1) % 7], t.sonst && esc(t.sonst)].filter(Boolean).join(', ');
+      return `<tr${unten ? ' class="mitunten"' : ''}>${tag}<td>${spanne([t.von, t.bis])}</td><td>${t.p.filter(x => x[0] && x[1]).map(spanne).join('<br>') || 'keine'}</td><td><b>${std(r.min)}</b></td></tr>${unten ? `<tr class="pr-unten"><td></td><td colspan="3">${unten}</td></tr>` : ''}`;
     };
-    return kopf('Stunden prüfen', '', 'abbruch') + `<div class="pruefseite pr"><section class="ka"><h2>${esc(z.kunde)}</h2>${z.ort ? `<p>${esc(z.ort)}</p>` : ''}<p>Woche ${kw(z.mo).nr}, ${wochenraum(z)}</p><p>Gearbeitet hat <b>${esc(daten.name)}</b></p></section>
-      <ul class="ka pr-tage">${l.map(tag).join('')}<li class="pr-summe"><b>Zusammen</b><b>${std(alle.reduce((x, y) => x + summe(y), 0))}&nbsp;Std.</b></li></ul>
-      <p class="klein recht">${RECHT}</p><p class="klein leise">${alle.length > 1 ? `Die Unterschrift gilt für die ${alle.length} Stundenzettel dieser Woche und wird aus der App gelöscht, sobald die PDFs verschickt sind.` : 'Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.'}</p></div>
-      <div class="fest auf-feld"><button type="button" class="k k-voll k-gross" data-akt="stift">Weiter zur Unterschrift</button></div>`;
+    return kopf('Bitte prüfen', '', 'abbruch') + `<div class="pruefseite pr"><article class="ka"><p>Stundenzettel Woche ${kw(z.mo).nr}, ${wochenraum(z)}</p><h2>${esc(z.kunde)}</h2>${z.ort ? `<p>${esc(z.ort)}</p>` : ''}<p>Mitarbeiter: <b>${esc(daten.name)}</b></p>
+      <table><thead><tr><th scope="col">Tag</th><th scope="col">Zeit</th><th scope="col">Pause</th><th scope="col">Std.</th></tr></thead><tbody>${l.map(zeile).join('')}</tbody></table>
+      <p class="pr-summe"><b>Gesamt</b><b>${std(alle.reduce((x, y) => x + summe(y), 0))}&nbsp;Std.</b></p><p class="recht">${RECHT}</p></article>
+      <p class="klein leise">${alle.length > 1 ? `Die Unterschrift gilt für die ${alle.length} Stundenzettel dieser Woche und wird aus der App gelöscht, sobald die PDFs verschickt sind.` : 'Die Unterschrift gilt nur für diesen Stundenzettel und wird aus der App gelöscht, sobald das PDF verschickt ist.'}</p></div>
+      <div class="fest auf-feld"><button type="button" class="k k-voll k-gross" data-akt="stift">Jetzt unterschreiben</button></div>`;
   }
 
   // Ganzer Bildschirm im Querformat. Wird das iPhone hochkant gehalten (oder ist die
@@ -2418,6 +2416,11 @@
     },
     zkunde(b) { ansicht = { art: 'zettel', id: b.dataset.id }; woche = zettel().mo; offen = -1; tu.kunde(); if (ansicht.art === 'zettel') zeige(); },
     // „Woche fertig“: Der Nutzer hält die Woche bei diesem Unternehmen für fertig. Eigene Unterschrift einsetzen, dann prüft und unterschreibt der Kunde.
+    // Seltenes im Zettel: Menü statt vieler Knöpfe
+    zettelmehr() {
+      const z = zettel();
+      menue('Mehr', [!z.sigM ? !problem(z) && ['ichrein', 'Nur ich unterschreibe', 'Unterschrift', 'Der Kunde kommt später dran'] : ['ichraus', 'Meine Unterschrift entfernen', 'Loeschen'], ['teile', 'Ohne Kunden verschicken', 'Verschicken', 'PDF ohne Unterschrift des Kunden'], ['abgegeben', 'Schon abgegeben', 'Erledigt', 'Keine Unterschrift nötig']].filter(Boolean), w => tu[w]());
+    },
     async wochefertig(b) {
       const z = daten.zettel.find(x => x.id === b.dataset.id); if (!z) return;
       if (!daten.sig && !problem(z)) { ansicht = { art: 'ich', zurueck: ansicht }; zeige(); return; }
