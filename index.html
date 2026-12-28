@@ -7,8 +7,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Stunden">
 <meta name="format-detection" content="telephone=no">
-<meta name="theme-color" content="#2466AB" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#1C3F66" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#E1E7F9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#090A12" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start-1320x2868.png">
@@ -26,13 +26,12 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches && (performance.getE
 <div id="start" aria-hidden="true"><svg width="132" height="132" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#2466AB"/><rect x="242" y="152" width="540" height="720" rx="64" fill="#fff"/><rect x="312" y="272" width="400" height="70" rx="35" fill="#E3EBF4"/><rect x="312" y="402" width="400" height="70" rx="35" fill="#E3EBF4"/><rect x="312" y="532" width="400" height="70" rx="35" fill="#E3EBF4"/><path d="M322 762c40-70 78-96 86-60 8 40-46 74-30 82 26 12 62-96 92-84 24 10-20 72 10 76 40 4 60-46 220-50" fill="none" stroke="#1B4F87" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/><g class="balken"><rect x="312" y="272" width="250" height="70" rx="35" fill="#D9694F"/><rect x="442" y="402" width="250" height="70" rx="35" fill="#2F9E73"/><rect x="362" y="532" width="270" height="70" rx="35" fill="#2466AB"/></g></svg><p>Stundenzettel</p></div>
 <main id="app"></main>
 <div id="unten" class="unten" hidden>
-<button id="plus" type="button" class="k k-voll k-gross"></button>
 <nav id="tabs" class="leiste" aria-label="Bereiche">
 <button data-akt="woche"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Woche</button>
 <button data-akt="monat"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v3.500M15 3v3.500"/></svg>Monat</button>
 <button data-akt="lohnseite"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6.500a6.500 6.500 0 1 0 0 11M4.500 10.500h9M4.500 13.500h8"/></svg>Lohn</button>
 <button data-akt="kilometer"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16.500v-4l2-5.500h12l2 5.500v4zM4 12.500h16M6.500 16.500v2M17.500 16.500v2"/></svg>Auto</button>
-<button data-akt="firmen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V5h9v15M14 10h5v10M3 20h18M8 9h3M8 13h3"/></svg>Unternehmen</button>
+<button data-akt="firmen"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V5h9v15M14 10h5v10M3 20h18M8 9h3M8 13h3"/></svg>Firmen</button>
 </nav>
 </div>
 <div id="meldung" class="meldung" role="status" aria-live="polite"></div>
