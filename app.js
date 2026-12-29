@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 63; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 64; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -438,7 +438,7 @@
     const vorher = oben === false ? [...app.querySelectorAll('#gesamt, [id^="std"]')].map(e => [e.id, e.textContent]) : [];
     if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
     else document.documentElement.classList.remove('gerollt'); // neue Seite beginnt oben: Kopfzeile sofort ganz da, nicht erst einblenden
-    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, dienstplan: vDienstplan, kalender: vKalender, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, lohnseite: vMonat, zeitraum: vZeitraum, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]() + tachoBlatt();
+    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, dienstplan: vDienstplan, kalender: vKalender, kurzbefehl: vKurzbefehl, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, lohnseite: vMonat, zeitraum: vZeitraum, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]() + tachoBlatt();
     const tabs = HAUPT.includes(ansicht.art);
     $('#unten').hidden = !tabs; app.classList.toggle('mit-tabs', tabs);
     document.querySelectorAll('#tabs button').forEach(b => b.dataset.akt === ansicht.art ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -1695,14 +1695,35 @@
     }), 'END:VCALENDAR'];
     return new File([zeilen.map(falte).join('\r\n') + '\r\n'], 'Dienste.ics', { type: 'text/calendar' });
   }
+  // Weg über Apples App „Kurzbefehle“: Der Nutzer legt den Kurzbefehl einmal selbst an, die App gibt ihm je Zeile einen Termin als JSON.
+  // daten.kurz = eingerichtet und mit dem Probelauf geprüft (nur auf diesem Gerät, nicht in der Sicherung)
+  const KURZNAME = 'Dienste eintragen';
+  const wannIso = (t, uhr, plus = 0) => { const d = new Date(t), [h, m] = uhr.split(':'), x = new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + plus, +h, +m), z = n => String(Math.abs(n)).padStart(2, '0'), o = -x.getTimezoneOffset(); return `${x.getFullYear()}-${z(x.getMonth() + 1)}-${z(x.getDate())}T${z(x.getHours())}:${z(x.getMinutes())}:00${o < 0 ? '-' : '+'}${z(Math.trunc(o / 60))}:${z(o % 60)}`; };
+  const kurzTermin = g => JSON.stringify({ titel: g.kunde + (g.notiz ? ', ' + g.notiz : ''), start: wannIso(g.t, g.von), ende: wannIso(g.t, g.bis, g.bis <= g.von ? 1 : 0) });
+  function starteKurzbefehl(l) {
+    const k = document.createElement('a'); k.href = `shortcuts://run-shortcut?name=${encodeURIComponent(KURZNAME)}&input=text&text=${encodeURIComponent(l.map(kurzTermin).join('\n'))}`; document.body.append(k); k.click(); k.remove();
+  }
+  function vKurzbefehl() {
+    const b = x => `<b class="stark">${x}</b>`, schritte = [
+      ['Neuen Kurzbefehl anlegen', `Öffne Apples App ${b('Kurzbefehle')} und tippe oben rechts auf ${b('+')}. Tippe oben auf den Namen, dann auf „Umbenennen“, und nenn ihn genau so: ${b(KURZNAME)}`],
+      ['Text aufteilen', `Such unten nach ${b('Text aufteilen')} und tippe es an. Tippe im Baustein auf das blasse Wort „Text“ und wähl ${b('Kurzbefehleingabe')}. Dahinter muss ${b('Neue Zeilen')} stehen.`],
+      ['Wiederholen mit jedem', `Such nach ${b('Wiederholen mit jedem')} und tippe es an. Es nimmt von selbst den aufgeteilten Text. Darunter erscheint „Wiederholen beenden“.`],
+      ['Wörterbuch aus Eingabe', `Such nach ${b('Wörterbuch aus Eingabe abrufen')} und tippe es an. Schieb es ${b('zwischen')} „Wiederholen“ und „Wiederholen beenden“. Im Baustein muss ${b('Objekt wiederholen')} stehen.`],
+      ['Neues Ereignis', `Such nach ${b('Neues Ereignis hinzufügen')} und schieb es direkt unter das Wörterbuch, auch noch vor „Wiederholen beenden“.`],
+      ['Die drei Felder füllen', `Setz bei Titel, Startdatum und Enddatum jeweils die Variable ${b('Wörterbuch')} ein. Tippe sie danach an und trag beim Schlüssel ein:</p><ul class="K-felder"><li>Titel: ${b('titel')}</li><li>Startdatum: ${b('start')}</li><li>Enddatum: ${b('ende')}</li></ul><p>Alles klein geschrieben. Den Ort lässt du leer.`],
+      ['Fertig und testen', 'Tippe auf den Haken oder „Fertig“, komm hierher zurück und starte den Probelauf. Fragt das iPhone, ob der Kurzbefehl in den Kalender darf, erlaub es.']];
+    return `${kopf('Einmal einrichten', '', 'kalender', 'Zurück')}<div class="oben-feld P-oben"><p class="leise">Das machst du nur einmal, es dauert ungefähr 10 Minuten. Danach reicht ein Tipp. Die Namen können auf deinem iPhone etwas anders heißen.</p><button type="button" class="k k-weich U-glas K-name" data-akt="kurzname">Namen „${KURZNAME}“ kopieren</button></div>
+      <div class="blatt-unten"><ol class="E-schritte">${schritte.map(([n, x], i) => `<li><span class="rund" aria-hidden="true">${i + 1}</span><div><h3 class="kartentitel">${n}</h3><p>${x}</p></div></li>`).join('')}</ol><p class="klein leise einr-schluss">Der Probelauf trägt für morgen um 12 Uhr einen Termin „Test Stundenzettel“ ein. Den kannst du danach löschen.</p></div>
+      <div class="fest"><button type="button" class="k k-voll k-gross" data-akt="kurztest">Probelauf starten</button></div>`;
+  }
   function vKalender() {
     const { neu, da, alt } = kalenderStand(), zeile = g => `<span class="P-text"><span class="stark U-text">${esc(g.kunde)}</span>${g.notiz ? `<span class="klein leise U-text">${esc(g.notiz)}</span>` : ''}<span class="U-text">${tagvoll(g.t)}, ${g.von} – ${g.bis}</span></span>`;
     return `${kopf('In den Kalender', '', 'woche', 'Fertig')}<div class="oben-feld P-oben"><p class="P-zahl"><span class="zahl-mittel">${neu.length}</span><span class="titel">${neu.length === 1 ? 'neuer Dienst' : 'neue Dienste'}</span></p><p>${neu.length ? 'Noch nicht im Kalender von deinem iPhone.' : da.length ? 'Alle geplanten Dienste sind im Kalender.' : 'Plane zuerst einen Dienst oder lies deinen Plan ein.'}</p></div><div class="blatt-unten">
       ${alt.length ? `${abschnitt('Bitte im Kalender löschen')}<p class="leise">Diese Termine gelten nicht mehr. Die App kann sie nicht selbst entfernen. Lösch sie im Kalender und tippe sie dann hier an.</p><ul class="P-liste P-abstand">${alt.map(g => `<li class="karte fund kurz"><button type="button" class="P-kopf" data-akt="kalweg" data-i="${daten.kalender.indexOf(g)}" aria-label="Termin am ${datum(g.t)} ist gelöscht"><span class="haken" aria-hidden="true"><span></span></span>${zeile(g)}</button></li>`).join('')}</ul>` : ''}
-      ${neu.length ? `${alt.length ? abschnitt('Neu für den Kalender') : ''}<ul class="P-liste">${neu.map(g => `<li class="karte fund kurz"><div class="P-kopf">${zeile(g)}</div></li>`).join('')}</ul><h2 class="kartentitel P-abstand">So geht’s</h2><p class="leise">Tippe unten auf den Knopf. Steht im Teilen-Menü „Kalender“, wähl das. Sonst nimm „In Dateien sichern“ und tippe die Datei „Dienste“ danach in der App „Dateien“ an. Dort kannst du alle Termine hinzufügen.</p>` : ''}
+      ${neu.length ? `${alt.length ? abschnitt('Neu für den Kalender') : ''}<ul class="P-liste">${neu.map(g => `<li class="karte fund kurz"><div class="P-kopf">${zeile(g)}</div></li>`).join('')}</ul><p class="leise P-hilfe">${daten.kurz ? 'Tippe unten auf den Knopf. Die App „Kurzbefehle“ geht kurz auf und trägt alles ein. Komm danach hierher zurück.' : 'Dein iPhone lässt unsere App nicht selbst in den Kalender schreiben. Mit Apples App „Kurzbefehle“ geht es. Das richtest du einmal ein.'}</p><div class="K-wege">${daten.kurz ? '<button type="button" class="k k-leer k-klein" data-akt="kurzbefehl">Anleitung ansehen</button>' : ''}<button type="button" class="k k-leer k-klein" data-akt="kaldatei">Als Datei teilen</button></div>` : ''}
       ${da.length ? `<p class="leise P-hilfe">Schon im Kalender: ${anzahl(da.length, 'Dienst', 'Dienste')}. ${da.length === 1 ? 'Er wird' : 'Sie werden'} nicht noch einmal übergeben.</p><button type="button" class="k k-leer k-klein" data-akt="kalneu">Doch noch einmal übergeben</button>` : ''}
       <p class="klein leise P-hilfe">Adresse und Ort stehen nicht im Termin, damit dich das iPhone nicht ans Losfahren erinnert.</p></div>
-      ${neu.length ? `<div class="fest"><button type="button" class="k k-voll k-gross" data-akt="kalgeben">In den Kalender</button></div>` : ''}`;
+      ${neu.length ? `<div class="fest"><button type="button" class="k k-voll k-gross" data-akt="${daten.kurz ? 'kalgeben' : 'kurzbefehl'}">${daten.kurz ? 'In den Kalender' : 'Einmal einrichten'}</button></div>` : ''}`;
   }
   function planKarte(g) {
     const r = rechne(planTag(g)), mo = montag(g.t), zs = zuschlagEuro(mo, (g.t - mo) / TAG, planTag(g));
@@ -2571,8 +2592,17 @@
       Object.assign(a, r); zeige();
     },
     kalender() { ansicht = { art: 'kalender' }; zeige(); },
-    async kalgeben() {
-      const l = kalenderStand().neu, a = ansicht; if (!l.length || !await ausgeben([kalenderDatei(l)]) || ansicht !== a) return;
+    kurzbefehl() { ansicht = { art: 'kurzbefehl' }; zeige(); },
+    kurzname() { (navigator.clipboard ? navigator.clipboard.writeText(KURZNAME) : Promise.reject()).then(() => melde('Name kopiert.'), () => melde('Kopieren ging nicht. Tippe den Namen bitte ab.')); },
+    async kurztest() {
+      const a = ansicht; starteKurzbefehl([{ kunde: 'Test Stundenzettel', t: heute() + TAG, von: '12:00', bis: '12:30' }]);
+      if (!await frage('Hat der Probelauf geklappt?', 'Schau im Kalender nach: Morgen um 12 Uhr muss „Test Stundenzettel“ stehen. Den Termin kannst du danach löschen.', 'Ja, steht drin', 'Nein')) { melde('Vergleich die Schritte noch einmal in Ruhe.'); return; }
+      daten.kurz = true; if (!speichern()) return; if (ansicht === a) tu.kalender(); melde('Kurzbefehl ist fertig, die Übergabe geht jetzt.');
+    },
+    kalgeben() { const l = kalenderStand().neu; if (!l.length) return; starteKurzbefehl(l); return tu.kalfrage(l); },
+    async kaldatei() { const l = kalenderStand().neu, a = ansicht; if (l.length && await ausgeben([kalenderDatei(l)]) && ansicht === a) return tu.kalfrage(l); },
+    async kalfrage(l) {
+      const a = ansicht;
       if (!await frage('Sind die Termine im Kalender?', `Bei „Ja“ merkt sich die App ${l.length === 1 ? 'den Dienst' : 'die ' + l.length + ' Dienste'} und gibt ${l.length === 1 ? 'ihn' : 'sie'} nicht noch einmal weiter. So steht nichts doppelt im Kalender.`, 'Ja, sind drin', 'Nein, noch nicht')) return;
       daten.kalender = [...(daten.kalender || []).filter(k => k.t >= heute()), ...l.map(g => ({ t: g.t, kunde: g.kunde, von: g.von, bis: g.bis, notiz: g.notiz || '' }))]; if (!speichern()) return; if (ansicht === a) zeige(); melde('Im Kalender eingetragen.');
     },
