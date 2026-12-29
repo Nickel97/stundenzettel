@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 64; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 65; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -1800,8 +1800,8 @@
     const g = grundAm(e.t); if (g) l.push(['An dem Tag ist „' + GRUND[g][0] + '“ eingetragen.']);
     return l;
   }
-  function dpLesen(text, unsicher = []) {
-    const mit = { heute: heute(), firmen: unternehmen().map(f => ({ name: f.name, orte: [...f.orte], adresse: (f.info.adresse || '').trim() })), unsicher }, plan = Dienstplan.plan(text, mit), r = plan && (plan.l.length || plan.frei.length) ? plan : Dienstplan.lies(text, mit);
+  function dpLesen(text, unsicher = [], foto = false) {
+    const mit = { heute: heute(), firmen: unternehmen().map(f => ({ name: f.name, orte: [...f.orte], adresse: (f.info.adresse || '').trim() })), unsicher }, p = Dienstplan.plan(text, mit), n = foto && p ? null : Dienstplan.lies(text, mit), plan = p && (p.l.length || p.frei.length) && !(n && Dienstplan.istNachricht(p, n)) ? p : null, r = plan || n || Dienstplan.lies(text, mit);
     for (const e of r.l) {
       const d = dienstzeiten({ kunde: e.firma });
       if (!e.von && !e.bis && e.art) { // nur „Frühdienst“: Zeit vom häufigsten passenden Dienst bei diesem Unternehmen
@@ -3220,7 +3220,7 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
     warten('Plan wird gelesen<br><span class="klein leise">Beim ersten Mal dauert es etwas länger.</span>'); let g = null, fehler = '';
     try { await new Promise(r => setTimeout(r, 60)); g = await Planfoto.lies(f); } catch (x) { fehler = !navigator.onLine ? 'Beim ersten Foto braucht die App einmal Internet.' : 'Das Foto ließ sich nicht lesen. Versuch es bitte noch einmal.'; }
     warten(''); if (ansicht !== a) return; if (!g) { melde(fehler); return; }
-    a.l = null; a.plan = a.nichts = false; a.foto = true; const r = dpLesen(g.text, g.unsicher);
+    a.l = null; a.plan = a.nichts = false; a.foto = true; const r = dpLesen(g.text, g.unsicher, true);
     if (!r.l.length && !r.plan) a.nichts = true; else Object.assign(a, r); zeige();
   });
   $('#abrechnung').addEventListener('change', async e => { const d = e.target.files[0]; e.target.value = ''; if (d) pruefeAbrechnung(new Uint8Array(await d.arrayBuffer()), '', d.name); });
