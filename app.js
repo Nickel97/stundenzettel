@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 62; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 63; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -9,7 +9,7 @@
   const esc = t => String(t ?? '').replace(/[&<>"']/g, z => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[z]));
 
   /* ---------- Speicher (nur auf diesem Gerät) ---------- */
-  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [], abgelehnt: [], ausgleich: [], frei: [], feier: [], geprueft: {}, infos: [], nachtrag: {}, ausgezahlt: {}, geplant: [], km: { tacho: [], strecken: [], abw: {}, fahrten: [], heim: '' }, begruesst: false }; // geplant: Dienste im Voraus { id, t (Tag), kunde, ort, von, bis, p }, nur Vorschau, siehe offenePlaene; // infos: je Unternehmen { name, person, tel, adresse, treff }; // ohne (kein Einsatz), urlaub, krank, abgelehnt (unbezahlt), ausgleich (frei für Wochenendarbeit), frei (einfach frei), feier (Dienst wegen Feiertag ausgefallen): freie Tage (ms); geprueft: '2026-11' → { am, konto (Stunden laut Abrechnung), anders (abweichende Tage) }; lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
+  let daten = { name: '', sig: null, kunden: [], zettel: [], lohn: {}, ohne: [], urlaub: [], krank: [], abgelehnt: [], ausgleich: [], frei: [], feier: [], geprueft: {}, infos: [], nachtrag: {}, ausgezahlt: {}, geplant: [], kalender: [], km: { tacho: [], strecken: [], abw: {}, fahrten: [], heim: '' }, begruesst: false }; // geplant: Dienste im Voraus { id, t (Tag), kunde, ort, von, bis, p }, nur Vorschau, siehe offenePlaene; // infos: je Unternehmen { name, person, tel, adresse, treff }; // ohne (kein Einsatz), urlaub, krank, abgelehnt (unbezahlt), ausgleich (frei für Wochenendarbeit), frei (einfach frei), feier (Dienst wegen Feiertag ausgefallen): freie Tage (ms); geprueft: '2026-11' → { am, konto (Stunden laut Abrechnung), anders (abweichende Tage) }; lohn: woche, stunde, basis (Grundlohn für Zuschläge), so, ft, na (als Text, so wie eingetippt), nv/nb = Nacht von/bis, art: '' = fester Monatslohn, 'stunden' = echte Stunden
   try { daten = Object.assign(daten, JSON.parse(localStorage.getItem('sz.daten') || '{}')); } catch (e) { /* leer starten */ }
   daten.km = Object.assign({ tacho: [], strecken: [], abw: {}, fahrten: [], heim: '' }, daten.km); // Dienstwagen-Kilometer, siehe unten
   function speichern() {
@@ -374,6 +374,7 @@
       sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true, fertigAm: tag(z.fertigAm) || undefined, abgegeben: z.abgegeben === true || undefined
     }));
     return { name: text(d.name), farbe: d.farbe && d.farbe in FARBGRUND ? d.farbe : '', hell: ['hell', 'dunkel'].includes(d.hell) ? d.hell : undefined, gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'basis', 'so', 'ft', 'na', 'kf', 'kinder', 'kvz', 'zuz', 'km'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), wagen: text(d.lohn && d.lohn.wagen).slice(0, 12), stkl: /^[1-6]$/.test(d.lohn && d.lohn.stkl) ? d.lohn.stkl : '', kirche: d.lohn && d.lohn.kirche === 'ja' ? 'ja' : '', antrieb: d.lohn && /^[he]$/.test(d.lohn.antrieb) ? d.lohn.antrieb : '', art: d.lohn && d.lohn.art === 'stunden' ? 'stunden' : '', nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), geprueft: Object.fromEntries(Object.entries(d.geprueft || {}).filter(([k, g]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && g && Number.isInteger(g.am)).map(([k, g]) => [k, { am: g.am, konto: Number.isFinite(g.konto) ? g.konto : undefined, anders: Number.isInteger(g.anders) ? g.anders : undefined }])), ausgezahlt: Object.fromEntries(Object.entries(d.ausgezahlt && typeof d.ausgezahlt === 'object' ? d.ausgezahlt : {}).filter(([k, h]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && Number.isFinite(h) && h > 0 && h < 1000)), nachtrag: Object.fromEntries(Object.entries(d.nachtrag && typeof d.nachtrag === 'object' ? d.nachtrag : {}).filter(([k, h]) => Number.isInteger(+k) && +k % TAG === 0 && Number.isFinite(h) && h > 0 && h <= 24)), begruesst: true, infos: (Array.isArray(d.infos) ? d.infos : []).filter(k => k && text(k.name).trim()).map(k => ({ name: text(k.name).trim(), person: text(k.person), tel: text(k.tel), adresse: text(k.adresse), treff: typeof k.treff === 'string' ? k.treff.slice(0, 1000) : '' })), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel,
+      kalender: (Array.isArray(d.kalender) ? d.kalender : []).filter(g => g && Number.isInteger(g.t) && g.t % TAG === 0 && zeit(g.von) && zeit(g.bis)).slice(0, 300).map(g => ({ t: g.t, kunde: text(g.kunde), von: g.von, bis: g.bis, notiz: text(g.notiz) })),
       km: kmPruefe(d.km), geplant: (Array.isArray(d.geplant) ? d.geplant : []).filter(g => g && Number.isInteger(g.t) && g.t % TAG === 0 && zeit(g.von) && zeit(g.bis)).slice(0, 300).map((g, i) => ({ id: Date.now().toString(36) + 'g' + i, t: g.t, kunde: text(g.kunde), ort: text(g.ort), von: g.von, bis: g.bis, p: (Array.isArray(g.p) ? g.p : []).filter(Array.isArray).slice(0, 2).map(p => [zeit(p[0]), zeit(p[1])]), ...(text(g.notiz) ? { notiz: text(g.notiz) } : {}) })) };
   }
   async function einlesen(datei) {
@@ -437,7 +438,7 @@
     const vorher = oben === false ? [...app.querySelectorAll('#gesamt, [id^="std"]')].map(e => [e.id, e.textContent]) : [];
     if (oben === false) app.classList.remove('neu'); // beim Antippen nichts neu einblenden
     else document.documentElement.classList.remove('gerollt'); // neue Seite beginnt oben: Kopfzeile sofort ganz da, nicht erst einblenden
-    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, dienstplan: vDienstplan, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, lohnseite: vMonat, zeitraum: vZeitraum, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]() + tachoBlatt();
+    app.innerHTML = { firmaneu: vFirmaNeu, woche: vWoche, zettel: vZettel, kunde: vPruefen, stift: vStift, ich: vStift, einrichten: vEinrichten, lohn: vLohn, sicherung: vSicherung, mitteilungen: vMitteilungen, planen: vPlanen, dienstplan: vDienstplan, kalender: vKalender, kilometer: vKilometer, strecke: vStrecke, monat: vMonat, lohnseite: vMonat, zeitraum: vZeitraum, abrechnung: vAbrechnung, firmen: vFirmen, firma: vFirma, suche: vSuche, jahr: vJahr, sichern: vSichern, entsperren: vEntsperren, anleitung: vAnleitung }[ansicht.art]() + tachoBlatt();
     const tabs = HAUPT.includes(ansicht.art);
     $('#unten').hidden = !tabs; app.classList.toggle('mit-tabs', tabs);
     document.querySelectorAll('#tabs button').forEach(b => b.dataset.akt === ansicht.art ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
@@ -743,6 +744,7 @@
     const rot = x => x.startsWith('<li class="aufgabe rot"'), l = [
       ...alt.map(z => (alarm => aufgabe(alarm ? 'rot' : 'gelb', alarm ? 'Dringend' : 'Erledigt', `Woche&nbsp;${kw(z.mo).nr} abschließen`, `${esc(z.kunde.trim()) || 'Ohne Namen'}, ${std(summe(z))}&nbsp;Std.`, `data-akt="oeffne" data-id="${z.id}"`))(heute() - z.mo > 14 * TAG)),
       ...(woche === montag(heute()) ? kmAufgaben() : []),
+      (daten.kalender || []).length ? (({ neu, alt }) => neu.length || alt.length ? aufgabe('gelb', 'Monat', 'Kalender anpassen', [neu.length ? anzahl(neu.length, 'neuer Dienst', 'neue Dienste') : '', alt.length ? anzahl(alt.length, 'alter Termin', 'alte Termine') : ''].filter(Boolean).join(', '), 'data-akt="kalender"') : '')(kalenderStand()) : '',
       eingerichtet && sicherungFaellig() ? aufgabe('gelb', 'Sichern', 'Sicherung machen', daten.gesichert ? `Letzte Sicherung ${datum(daten.gesichert)}` : 'Du hast noch keine. Geht das Handy kaputt, wären die Zettel weg.', '', aufgabeWahl('data-akt="sichern"', 'Jetzt sichern', 'data-akt="spaeter"', 'Später')) : ''
     ].filter(Boolean).sort((a, b) => rot(b) - rot(a)), kurzL = l.length > 4 && !auf.offenalle;
     return l.length ? `<section class="ka aufgaben" data-kk="offen"><div class="fz-kopf"><h2>Noch zu erledigen</h2><b class="${l.some(rot) ? 'rot' : ''}">${l.length}</b></div><ul>${(kurzL ? l.slice(0, 3) : l).join('')}</ul>${l.length > 4 ? `<button type="button" class="k k-leer mehrzeigen" data-akt="offenalle" aria-expanded="${!kurzL}">${kurzL ? `Alle ${l.length} zeigen` : 'Weniger zeigen'}</button>` : ''}</section>` : '';
@@ -950,7 +952,7 @@
       ${eingerichtet ? '' : aufgabe('rot', 'Dringend', 'App einrichten', 'Vorlage, Name und Unterschrift fehlen noch.', 'data-akt="einrichten"').replace(/^<li/, '<div').replace(/li>$/, 'div>')}${summeW}<div class="tafel">${wochenkarten()}</div>
       ${nachWoche(woche) ? `<div class="ka fz uebernommen"><span class="mitte"><b class="fz-name">Aus der Abrechnung</b><span class="fz-unten">${ALLE7.filter(i => nachMin(woche + i * TAG)).map(i => `${TAGE[i].slice(0, 2)} ${std(nachMin(woche + i * TAG))}`).join(', ')}&nbsp;Std.</span></span><button type="button" class="k k-leer k-klein" data-akt="nachweg">Entfernen</button></div>` : ''}
       ${zuErledigen(alt, eingerichtet)}${pruefliste()}
-      <div class="zw"><button type="button" class="ka" data-akt="zeitraum"><b>Mehrere Tage</b>Urlaub, krank, frei</button><button type="button" class="ka" data-akt="dienstplan"><b>Plan einlesen</b>Foto oder Nachricht</button></div>
+      <div class="zw"><button type="button" class="ka" data-akt="zeitraum"><b>Mehrere Tage</b>Urlaub, krank, frei</button><button type="button" class="ka" data-akt="dienstplan"><b>Plan einlesen</b>Foto oder Nachricht</button>${offenePlaene().length ? '<button type="button" class="ka" data-akt="kalender"><b>In den Kalender</b>Geplante Dienste</button>' : ''}</div>
       ${abschnitt('Stundenzettel', '<button type="button" class="k k-leer k-klein" data-akt="neu">Neuer Zettel</button>')}${liste.length ? `<div class="liste ka">${liste.map(wischkarte).join('')}</div>${fertig.length > 1 ? `<div class="doppelt"><button type="button" class="k k-weich" data-akt="allevorschau">Vorher ansehen</button><button type="button" class="k k-voll" data-akt="alle">${fertig.length} PDFs verschicken</button></div>` : ''}` : '<p class="leise zettelleer">In dieser Woche gibt es noch keinen. Er entsteht von selbst, wenn du einen Dienst einträgst.</p>'}
       ${jetzt ? kmReihe() : ''}</div>`;
   }
@@ -1675,6 +1677,33 @@
     });
   }
   const offenePlaene = () => daten.geplant.filter(g => g.t >= heute() && !planErledigt(g));
+  /* ---------- Geplante Dienste in den iPhone-Kalender ---------- */
+  // Die App kann den Kalender weder lesen noch ändern. Sie merkt sich deshalb, welche Termine übergeben wurden (daten.kalender),
+  // gibt nur neue weiter und sagt, welche alten von Hand zu löschen sind.
+  function kalenderStand() {
+    const gleich = (k, g) => k.t === g.t && k.von === g.von && k.bis === g.bis && nk(k.kunde) === nk(g.kunde) && (!k.notiz || k.notiz === (g.notiz || '')), drin = daten.kalender || [];
+    return { neu: offenePlaene().filter(g => !drin.some(k => gleich(k, g))).sort((x, y) => x.t - y.t || x.von.localeCompare(y.von)), da: drin.filter(k => k.t >= heute() && daten.geplant.some(g => gleich(k, g))), alt: drin.filter(k => k.t >= heute() && !daten.geplant.some(g => gleich(k, g))).sort((x, y) => x.t - y.t) };
+  }
+  // Ohne Ort und Adresse, damit das iPhone nicht ans Losfahren erinnert. Auch keine eigene Erinnerung
+  function kalenderDatei(l) {
+    const e = t => String(t).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1'), wann = (t, uhr, plus) => { const d = new Date(t), [h, m] = uhr.split(':'); return new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + plus, +h, +m).toISOString().replace(/[-:]|\.\d+/g, ''); };
+    // Zeilen dürfen höchstens 75 Bytes lang sein, der Rest rückt in die nächste
+    const falte = z => { const o = []; let k = '', n = 0; for (const c of z) { const b = new TextEncoder().encode(c).length; if (n + b > 73) { o.push(k); k = ' '; n = 1; } k += c; n += b; } return [...o, k].join('\r\n'); };
+    const zeilen = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Stundenzettel//DE', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...l.flatMap(g => {
+      const text = [g.notiz, g.p.filter(p => p[0] && p[1]).map(p => `Pause ${p[0]} – ${p[1]}`).join(', ')].filter(Boolean).join('\n');
+      return ['BEGIN:VEVENT', `UID:${g.id}@stundenzettel`, 'DTSTAMP:' + new Date().toISOString().replace(/[-:]|\.\d+/g, ''), 'DTSTART:' + wann(g.t, g.von, 0), 'DTEND:' + wann(g.t, g.bis, g.bis <= g.von ? 1 : 0), 'SUMMARY:' + e(g.kunde), ...(text ? ['DESCRIPTION:' + e(text)] : []), 'X-APPLE-TRAVEL-ADVISORY-BEHAVIOR:DISABLED', 'END:VEVENT'];
+    }), 'END:VCALENDAR'];
+    return new File([zeilen.map(falte).join('\r\n') + '\r\n'], 'Dienste.ics', { type: 'text/calendar' });
+  }
+  function vKalender() {
+    const { neu, da, alt } = kalenderStand(), zeile = g => `<span class="P-text"><span class="stark U-text">${esc(g.kunde)}</span>${g.notiz ? `<span class="klein leise U-text">${esc(g.notiz)}</span>` : ''}<span class="U-text">${tagvoll(g.t)}, ${g.von} – ${g.bis}</span></span>`;
+    return `${kopf('In den Kalender', '', 'woche', 'Fertig')}<div class="oben-feld P-oben"><p class="P-zahl"><span class="zahl-mittel">${neu.length}</span><span class="titel">${neu.length === 1 ? 'neuer Dienst' : 'neue Dienste'}</span></p><p>${neu.length ? 'Noch nicht im Kalender von deinem iPhone.' : da.length ? 'Alle geplanten Dienste sind im Kalender.' : 'Plane zuerst einen Dienst oder lies deinen Plan ein.'}</p></div><div class="blatt-unten">
+      ${alt.length ? `${abschnitt('Bitte im Kalender löschen')}<p class="leise">Diese Termine gelten nicht mehr. Die App kann sie nicht selbst entfernen. Lösch sie im Kalender und tippe sie dann hier an.</p><ul class="P-liste P-abstand">${alt.map(g => `<li class="karte fund kurz"><button type="button" class="P-kopf" data-akt="kalweg" data-i="${daten.kalender.indexOf(g)}" aria-label="Termin am ${datum(g.t)} ist gelöscht"><span class="haken" aria-hidden="true"><span></span></span>${zeile(g)}</button></li>`).join('')}</ul>` : ''}
+      ${neu.length ? `${alt.length ? abschnitt('Neu für den Kalender') : ''}<ul class="P-liste">${neu.map(g => `<li class="karte fund kurz"><div class="P-kopf">${zeile(g)}</div></li>`).join('')}</ul><h2 class="kartentitel P-abstand">So geht’s</h2><p class="leise">Tippe unten auf den Knopf. Steht im Teilen-Menü „Kalender“, wähl das. Sonst nimm „In Dateien sichern“ und tippe die Datei „Dienste“ danach in der App „Dateien“ an. Dort kannst du alle Termine hinzufügen.</p>` : ''}
+      ${da.length ? `<p class="leise P-hilfe">Schon im Kalender: ${anzahl(da.length, 'Dienst', 'Dienste')}. ${da.length === 1 ? 'Er wird' : 'Sie werden'} nicht noch einmal übergeben.</p><button type="button" class="k k-leer k-klein" data-akt="kalneu">Doch noch einmal übergeben</button>` : ''}
+      <p class="klein leise P-hilfe">Adresse und Ort stehen nicht im Termin, damit dich das iPhone nicht ans Losfahren erinnert.</p></div>
+      ${neu.length ? `<div class="fest"><button type="button" class="k k-voll k-gross" data-akt="kalgeben">In den Kalender</button></div>` : ''}`;
+  }
   function planKarte(g) {
     const r = rechne(planTag(g)), mo = montag(g.t), zs = zuschlagEuro(mo, (g.t - mo) / TAG, planTag(g));
     const los = losfahren(g.kunde, g.ort, uhrMin(g.von)), notiz = notizZu(g.kunde), mehr = [los ? `Losfahren ${los.um}` : '', zs ? zuschlagText(zs).replace(' €', '&nbsp;€') : '', kmMarke(g.t, g.kunde, g.ort)].filter(Boolean).join(' · ');
@@ -2541,6 +2570,17 @@
       const r = dpLesen(a.text); if (!r.l.length && !r.plan) { a.nichts = true; zeige(); return; }
       Object.assign(a, r); zeige();
     },
+    kalender() { ansicht = { art: 'kalender' }; zeige(); },
+    async kalgeben() {
+      const l = kalenderStand().neu, a = ansicht; if (!l.length || !await ausgeben([kalenderDatei(l)]) || ansicht !== a) return;
+      if (!await frage('Sind die Termine im Kalender?', `Bei „Ja“ merkt sich die App ${l.length === 1 ? 'den Dienst' : 'die ' + l.length + ' Dienste'} und gibt ${l.length === 1 ? 'ihn' : 'sie'} nicht noch einmal weiter. So steht nichts doppelt im Kalender.`, 'Ja, sind drin', 'Nein, noch nicht')) return;
+      daten.kalender = [...(daten.kalender || []).filter(k => k.t >= heute()), ...l.map(g => ({ t: g.t, kunde: g.kunde, von: g.von, bis: g.bis, notiz: g.notiz || '' }))]; if (!speichern()) return; if (ansicht === a) zeige(); melde('Im Kalender eingetragen.');
+    },
+    kalweg(b) { const k = (daten.kalender || [])[b.dataset.i]; if (!k) return; const vorher = JSON.stringify(daten); daten.kalender = daten.kalender.filter(x => x !== k); if (!speichern()) return; zeige(false); meldeRueck('Termin abgehakt.', vorher); },
+    async kalneu() {
+      if (!await frage('Noch einmal übergeben?', 'Stehen die Termine schon im Kalender, sind sie danach doppelt. Lösch sie vorher dort.', 'Noch einmal übergeben', 'Abbrechen', 'sanft')) return;
+      const { da } = kalenderStand(); daten.kalender = daten.kalender.filter(k => !da.includes(k)); if (speichern()) zeige();
+    },
     dpfoto() { const f = $('#planbild'); f.value = ''; f.click(); },
     dpweg(b) { const w = ansicht.weg[b.dataset.i]; w.an = !w.an; zeige(false); },
     dpfrei(b) { const f = ansicht.frei[b.dataset.i]; f.an = !f.an; zeige(false); },
@@ -2561,7 +2601,7 @@
           const name = e.firma.trim(), ort = e.ort.trim(); daten.geplant.push({ id: neueId(), t: e.t, kunde: name, ort, von: e.von, bis: e.bis, p: e.p.filter(p => p[0] && p[1]).map(p => [...p]), ...(e.notiz.trim() ? { notiz: e.notiz.trim() } : {}) }); merkeKunde({ kunde: name, ort });
           if (e.adresse) { let k = infoZu(name); if (!k) daten.infos.push(k = { name, person: '', tel: '', adresse: '', treff: '' }); if (!k.adresse) k.adresse = e.adresse; }
         }
-        const alle = [...l, ...frei, ...a.weg.filter(w => w.an).map(w => w.g)]; woche = montag(Math.min(...alle.map(e => e.t))); if (!speichern()) return; ansicht = { art: 'woche' }; zeige(); meldeRueck('Plan übernommen.', vorher); return;
+        const alle = [...l, ...frei, ...a.weg.filter(w => w.an).map(w => w.g)]; woche = montag(Math.min(...alle.map(e => e.t))); if (!speichern()) return; const { neu, alt } = kalenderStand(); ansicht = { art: neu.length || alt.length ? 'kalender' : 'woche' }; zeige(); meldeRueck('Plan übernommen.', vorher); return;
       }
       for (const e of l) { daten.geplant.push({ id: neueId(), t: e.t, kunde: e.firma.trim(), ort: e.ort.trim(), von: e.von, bis: e.bis, p: e.p.filter(p => p[0] && p[1]).map(p => [...p]) }); merkeKunde({ kunde: e.firma, ort: e.ort }); }
       woche = montag(Math.min(...l.map(e => e.t))); speichern(); ansicht = { art: 'woche' }; zeige(); meldeRueck(l.length === 1 ? '1 Dienst geplant.' : l.length + ' Dienste geplant.', vorher);
