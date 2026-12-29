@@ -11,7 +11,7 @@ const Dienstplan = (() => {
   const GRUSS = /^(hallo|hi|hey|guten|moin|servus|liebe|lieber|sehr geehrte|danke|vielen dank|bitte|ok|okay|super|passt|alles klar|gern|frohe|schöne|schönen|anbei|hier)(?![a-zäöüß])/i;
   const ENDE = /^(viele|liebe|beste|freundliche|schöne|mit freundlichen|mit besten|herzliche)?\s*(grüße|gruß|grüßen|gruss|grüsse)(?![a-zäöüß])|^(lg|mfg|vg|bg)(?![a-zäöüß])/i;
   const WEG = /(^|[^A-Za-zÄÖÜäöüß])(am|den|der|die|das|dem|von|bis|uhr|um|ab|im|bei|beim|dienste?|dienstplan|einsatz|einsätze|schicht|schichten|jeweils|je|und|mit|ohne|pause|minuten|min|std|stunden|bitte|für|dich|du|hast|hier|neue|neuer|neuen|plan|ort|kunde|einrichtung|unternehmen|firma|wieder|dann|noch|auch|täglich|geplant|kw|woche|vom|zum|zur|h|datum|tag|zeit|zeiten|uhrzeit|arbeitszeit|beginn|ende)(?![A-Za-zÄÖÜäöüß])/gi;
-  const ABSAGE = /fällt aus|fallen aus|faellt aus|entfällt|entfallen|storniert|abgesagt|gestrichen|kein dienst|keinen dienst|nicht mehr|statt/i;
+  const ABSAGE = /fällt aus|fallen aus|faellt aus|entfällt|entfallen|storniert|abgesagt|gestrichen|kein dienst|keinen dienst|nicht mehr|(^|[^a-zäöüß])(an)?statt(?![a-zäöüß])/i;
   const SCHICHT = [['frueh', /(^|[^A-Za-zÄÖÜäöüß])(früh(?:dienste?|schicht)?|frueh(?:dienst|schicht)?|FD)(?![A-Za-zÄÖÜäöüß])/i], ['spaet', /(^|[^A-Za-zÄÖÜäöüß])(spät(?:dienste?|schicht)?|spaet(?:dienst|schicht)?|SD)(?![A-Za-zÄÖÜäöüß])/i], ['nacht', /(^|[^A-Za-zÄÖÜäöüß])(nacht(?:dienste?|schicht)?|ND)(?![A-Za-zÄÖÜäöüß])/i]];
 
   function firmenfinder(firmen) {
@@ -129,6 +129,7 @@ const Dienstplan = (() => {
       const m = DATUM.exec(z) || ENG.exec(z), a = !m && PLZ.exec(z);
       if (m && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) reihen.push(r = { d: +m[1], m: +m[2], j: m[3] ? +m[3] % 100 + 2000 : 0, s: z.slice(m[0].length).trim(), roh: z, blass: unsicher.includes(z) });
       else if (a) { adressen.push({ firma: a[1].replace(/[\s,;]+$/, ''), adresse: a[2].trim() + ', ' + a[3] + ' ' + a[4].trim(), ort: a[4].trim() }); r = null; }
+      else if (ENDE.test(z.trim())) r = null; // Grußformel gehört nicht zum letzten Dienst
       else if (r) { r.s += ' ' + z; r.roh += ' ' + z; if (unsicher.includes(z)) r.blass = true; }
     }
     const STATUS = [['urlaub', /urlaub/i], ['krank', /krank(?!en)/i], ['offen', /offen|n\.?\s?n\.?$/i], ['frei', /frei(?![a-zäöü])/i]], stand = s => (STATUS.find(x => x[1].test(s)) || [''])[0];
@@ -151,7 +152,7 @@ const Dienstplan = (() => {
       return [...s].map((c, i) => { const z = new Map(); for (const [o, n] of l) z.set(o[i], (z.get(o[i]) || 0) + n); const [b, n] = [...z].sort((a, b) => b[1] - a[1])[0]; return n > (z.get(c) || 0) ? b : c; }).join('');
     };
     for (const x of reihen) {
-      if (x.t === null) { rest.push(x.roh); continue; }
+      if (x.t === null || ABSAGE.test(x.s)) { rest.push(x.roh); continue; }
       let s = x.s.replace(/[|\[\]{}]/g, ' '); const zeiten = [];
       s = s.replace(/(\d{1,2}|[O0]\d)\s?[:.;,]\s?(\d{2}|\d[O0]|[O0]{2})\s*(?:uhr)?\s*(?:-|bis|~)\s*(\d{1,2}|[O0]\d)\s?[:.;,]\s?(\d{2}|\d[O0]|[O0]{2})\s*(?:uhr|h(?![a-zäöü]))?/gi, (g, a, b, c, d) => { const n = y => y.replace(/O/gi, '0'), v = uhr(n(a), n(b)), e = uhr(n(c), n(d)); if (!v || !e || v === e) return g; zeiten.push([v, e]); return ' '; });
       s = s.replace(/(^|\s)uhr(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s,.;:_=~-]+|[\s,;:_=~-]+$/g, ''); const st = zeiten.length ? '' : stand(s);
@@ -171,6 +172,12 @@ const Dienstplan = (() => {
     const da = new Set(reihen.map(x => x.t).filter(t => t !== null)), alle = [...da].sort((a, b) => a - b), fehlt = []; for (let t = alle[0]; t < alle[alle.length - 1] && fehlt.length < 40; t += TAG) if (!da.has(t)) fehlt.push(t);
     return { l: l.sort((a, b) => a.t - b.t || a.von.localeCompare(b.von)).slice(0, 90), frei, offen, fehlt, rest };
   }
-  return { lies, plan, gleich };
+  // Eingefügter Text: Nachricht oder kopierter Monatsplan? Eine Nachricht mit „frei“ sieht fast wie ein Plan aus. Fehlen als Plan Uhrzeiten
+  // oder tauchen mehr fremde Namen auf und findet das Lesen als Nachricht mindestens so viele Dienste, ist es eine Nachricht.
+  function istNachricht(p, n) {
+    const klar = l => l.filter(e => e.von && e.bis || e.art).length, fremd = l => new Set(l.filter(e => e.neu).map(e => norm(e.firma))).size;
+    return klar(n.l) > 0 && klar(n.l) >= klar(p.l) && (p.l.some(e => !e.von || !e.bis) || fremd(p.l) > fremd(n.l));
+  }
+  return { lies, plan, gleich, istNachricht };
 })();
 if (typeof module !== 'undefined') module.exports = Dienstplan;
