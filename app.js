@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 64; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 65; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -1087,8 +1087,7 @@
   const festerLohn = () => !!wochenstd() && daten.lohn.art !== 'stunden';
   // Mehrarbeitszuschlag (Tarif DGB/GVP § 6.1): 25 % für jede volle Stunde, die mehr als 15 % über der Monatszeit liegt; Urlaub zählt dabei mit
   /* ---------- Netto, geschätzt ---------- */
-  // Werte 2026: Arbeitnehmeranteile in %, Grenzen je Monat in €. Lohnsteuer und Soli rechnet lohnsteuer.js nach dem amtlichen Programmablaufplan.
-  const SV = { jahr: 2026, kv: 7.3, kvz: 2.9, pv: 1.8, pvKinderlos: 0.6, pvJeKind: 0.25, rv: 9.3, alv: 1.3, bbgKv: 5812.5, bbgRv: 8450, mini: 603, midi: 2000, kist: 9 };
+  // Contribution values per year are in beitragswerte.js; wage tax and Soli come from lohnsteuer.js (official program flow chart).
   // Steuerfrei nach § 3b EStG bis zu diesen Prozent (Grundlohn bis 50 €), beitragsfrei nur bis 25 € Grundlohn
   const SFN = { Sonntagszuschlag: 50, Feiertagszuschlag: 125, Nachtzuschlag: 25 };
   // Firmenwagen, privat genutzt: Listenpreis auf volle 100 € abgerundet, 1 % je Monat (Hybrid die Hälfte, Elektro bis 100.000 € ein Viertel), dazu 0,03 % je km zur ersten Tätigkeitsstätte
@@ -1097,18 +1096,18 @@
     const teil = l.antrieb === 'e' ? (lp <= 100000 ? .25 : .5) : l.antrieb === 'h' ? .5 : 1;
     return Math.max(0, Math.round(lp * teil * (1 + .03 * (zahl(l.km) || 0))) / 100 - (zahl(l.zuz) || 0));
   }
-  function netto(brutto, stfrei, svfrei) {
-    const l = daten.lohn, stkl = +l.stkl; if (!stkl || !window.Lohnsteuer2026) return null;
+  function netto(brutto, stfrei, svfrei, jahr) {
+    const l = daten.lohn, stkl = +l.stkl, SV = Beitragswerte.forYear(jahr), steuerwerk = window[SV.lohnsteuer]; if (!stkl || !steuerwerk) return null;
     const c = b => Math.round(b * 100 + 1e-6) / 100, wagen = c(firmenwagen()), kinder = Math.min(99, Math.floor(zahl(l.kinder) || 0)), kvz = zahl(l.kvz) ?? SV.kvz;
     const sv = c(Math.max(0, brutto - svfrei + wagen)), st = c(Math.max(0, brutto - stfrei + wagen));
-    if (sv <= SV.mini) return { mini: true };
+    if (sv <= SV.mini) return { mini: true, werte: SV };
     // Übergangsbereich (Midijob): Beiträge aus einem verringerten Betrag
-    const basis = sv < SV.midi ? SV.midi / (SV.midi - SV.mini) * (sv - SV.mini) : sv, kvb = Math.min(basis, SV.bbgKv), rvb = Math.min(basis, SV.bbgRv);
+    const basis = sv < SV.midi ? SV.midi / (SV.midi - SV.mini) * (sv - SV.mini) : sv, kvb = Math.min(basis, SV.bbgKv), pvb = Math.min(basis, SV.bbgPv), rvb = Math.min(basis, SV.bbgRv);
     const pvSatz = SV.pv + (kinder ? -SV.pvJeKind * Math.max(0, Math.min(kinder, 5) - 1) : SV.pvKinderlos);
-    const r = Lohnsteuer2026.berechne({ LZZ: 2, RE4: Math.round(st * 100), STKL: stkl, ZKF: stkl < 5 ? Math.min(9, zahl(l.kf) || 0) : 0, KVZ: kvz, PVZ: kinder ? 0 : 1, PVA: Math.max(0, Math.min(kinder, 5) - 1), R: l.kirche === 'ja' ? 1 : 0 });
+    const r = steuerwerk.berechne({ LZZ: 2, RE4: Math.round(st * 100), STKL: stkl, ZKF: stkl < 5 ? Math.min(9, zahl(l.kf) || 0) : 0, KVZ: kvz, PVZ: kinder ? 0 : 1, PVA: Math.max(0, Math.min(kinder, 5) - 1), R: l.kirche === 'ja' ? 1 : 0 });
     const ab = [['Lohnsteuer', r.LSTLZZ / 100], ['Solidaritätszuschlag', r.SOLZLZZ / 100], ['Kirchensteuer', l.kirche === 'ja' ? Math.floor(r.BK * SV.kist / 100) / 100 : 0],
-      ['Krankenversicherung', c(kvb * (SV.kv + kvz / 2) / 100)], ['Pflegeversicherung', c(kvb * pvSatz / 100)], ['Rentenversicherung', c(rvb * SV.rv / 100)], ['Arbeitslosenversicherung', c(rvb * SV.alv / 100)]].filter(x => x[1]);
-    return { wagen, st, midi: sv < SV.midi, kvz, ab, netto: c(brutto - ab.reduce((x, y) => x + y[1], 0)) };
+      ['Krankenversicherung', c(kvb * (SV.kv + kvz / 2) / 100)], ['Pflegeversicherung', c(pvb * pvSatz / 100)], ['Rentenversicherung', c(rvb * SV.rv / 100)], ['Arbeitslosenversicherung', c(rvb * SV.alv / 100)]].filter(x => x[1]);
+    return { werte: SV, wagen, st, midi: sv < SV.midi, kvz, ab, netto: c(brutto - ab.reduce((x, y) => x + y[1], 0)) };
   }
   /* Bausteine von Stundenkonto und Lohn */
   const monatSym = { feier: 'Feiertag', ohne: 'Kein-Einsatz', urlaub: 'Urlaub', krank: 'Krank', abgelehnt: 'Abgelehnt', ausgleich: 'Ausgleich', frei: 'Frei' };
@@ -1125,7 +1124,7 @@
     return flach ? `<div class="mo-leerflach">${b}<div><h2 class="kartentitel">${name}</h2>${text ? `<p class="leise">${text}</p>` : ''}</div></div>${knopf}` : `<div class="mo-leer">${b}<h2 class="titel">${name}</h2><p class="leise">${text}</p>${knopf}</div>`;
   }
   // Treppe vom Brutto zum Netto: jeder Abzug ist eine Stufe, der Firmenwagen steht schraffiert oben drauf
-  const nettohilfe = n => erklaer('So wird gerechnet', `Mit der amtlichen Lohnsteuer-Formel und den Beiträgen von ${SV.jahr}. Zuschläge für Sonntag, Feiertag und Nacht sind bis zur gesetzlichen Grenze steuerfrei. Krankenkasse: ${String(n.kvz).replace('.', ',')} % Zusatzbeitrag.${n.midi ? ' Unter 2.000 € gelten verringerte Beiträge (Übergangsbereich).' : ''} Freibeträge vom Finanzamt, Einmalzahlungen und Vorschüsse kennt die App nicht.`, 'eng', 'h3');
+  const nettohilfe = n => erklaer('So wird gerechnet', `Mit der amtlichen Lohnsteuer-Formel von ${n.werte.lohnsteuerJahr} und den Beiträgen von ${n.werte.jahr}. Zuschläge für Sonntag, Feiertag und Nacht sind bis zur gesetzlichen Grenze steuerfrei. Krankenkasse: ${String(n.kvz).replace('.', ',')} % Zusatzbeitrag.${n.midi ? ' Unter 2.000 € gelten verringerte Beiträge (Übergangsbereich).' : ''} Freibeträge vom Finanzamt, Einmalzahlungen und Vorschüsse kennt die App nicht.`, 'eng', 'h3');
   const bruttohilfe = l => erklaer('Was ist drin?', `Nur zum Vergleichen, es gilt deine Abrechnung. ${l.art.na || l.mehr ? 'Fallen mehrere Zuschläge zusammen, zählt nur der höchste. ' : ''}${l.mehr ? `Mehrarbeit ist jede volle Stunde über ${std(l.grenze)} Std. im Monat, Urlaub zählt mit. Ob eine dieser Stunden auf einen Sonntag oder Feiertag fällt, trennt die App nicht. ` : ''}Andere Zuschläge sind nicht dabei.`, 'eng', 'h3');
   const auszahlfeld = l => `${erklaer('Ausgezahlte Überstunden', 'Überstunden kommen aufs Stundenkonto. Lässt du dir Stunden davon auszahlen, trag sie hier ein. Es steht auf deiner Abrechnung. Bezahlt wird der Grundlohn ohne Zulagen. Die Stunden gehen vom Stundenkonto ab.', 'eng', 'h3')}<label class="feld"><span class="feld-name">Stunden aus dem Stundenkonto ausgezahlt</span><span class="feld-kasten"><input type="text" inputmode="decimal" data-ausgezahlt="${l.key}" value="${l.aus ? String(l.aus).replace('.', ',') : ''}" placeholder="keine" autocomplete="off" aria-describedby="ausgezahltfehler"><span class="stark" aria-hidden="true">Std.</span></span></label><p class="fehler-text mo-fehler" id="ausgezahltfehler" role="alert"></p>`;
   // Brutto und Netto eines Monats; nichts, wenn Stundenlohn oder Stunden fehlen
@@ -1135,7 +1134,7 @@
     const cent = b => Math.round(b * 100 + 1e-6) / 100, stunden = cent((fix ? w * 260 : min + ohne + fest) / 60), grund = cent(stunden * satz), abzug = fix ? cent(weg / 60 * satz) : 0, key = schluessel(jahr, monat), aus = fix ? daten.ausgezahlt[key] || 0 : 0, auszahlung = cent(aus * basis);
     const extra = [['Sonntagszuschlag', art.zso, zahl(l.so)], ['Feiertagszuschlag', art.zft, zahl(l.ft)], ['Nachtzuschlag', art.zna, zahl(l.na)], ['Mehrarbeitszuschlag', mehr * 60, 25]].filter(x => x[1] && x[2]).map(([name, m, p]) => [name, m, p, cent(m / 60 * basis * p / 100)]);
     const brutto = cent(extra.reduce((x, e) => x + e[3], grund - abzug + auszahlung)), pro = (cap, max) => extra.filter(e => SFN[e[0]]).reduce((x, [name, m, p]) => x + m / 60 * Math.min(basis, max) * Math.min(p, SFN[name]) / 100, 0);
-    return { satz, basis, fix, grenze, mehr, stunden, grund, abzug, key, aus, auszahlung, extra, brutto, art, fest, weg, jetzt: key === schluessel(new Date(heute()).getUTCFullYear(), new Date(heute()).getUTCMonth()), netto: l.stkl ? netto(brutto, pro(0, 50), pro(0, 25)) : null };
+    return { satz, basis, fix, grenze, mehr, stunden, grund, abzug, key, aus, auszahlung, extra, brutto, art, fest, weg, jetzt: key === schluessel(new Date(heute()).getUTCFullYear(), new Date(heute()).getUTCMonth()), netto: l.stkl ? netto(brutto, pro(0, 50), pro(0, 25), jahr) : null };
   }
   const tagkurz = t => TAGE[(t - montag(t)) / TAG].slice(0, 2) + ' ' + kurz(t);
   // Freie Tage mit gleichem Grund zusammenfassen; nicht markierte Wochenenden und Feiertage dazwischen trennen nicht
@@ -1499,7 +1498,7 @@
     const mehrsteuer = da && steuer.length;
     const alt = l ? [1, 2, 3].map(x => { const d = new Date(Date.UTC(jahr, monat - x, 1)), a = lohnFuer(d.getUTCFullYear(), d.getUTCMonth()); return a && [d, a.netto && !a.netto.mini ? a.netto.netto : a.brutto]; }).filter(Boolean) : [];
     return alleKaesten('lohn', [leerer,
-      l && { k: 'netto', name: 'Das bleibt dir', unten: 'geschätzt aus deinen Stunden', wert: da ? euro(n.netto) : '–', auf: () => da ? `${kLab(`Im ${im} bleiben dir`)}${kGross(deut(n.netto), '€')}<p class="lb">geschätzt aus deinen Stunden${l.fix ? '' : jahr * 12 + monat === new Date(heute()).getUTCFullYear() * 12 + new Date(heute()).getUTCMonth() ? ' bis heute' : ''}</p>${kBalken([[n.netto / l.brutto * 100], [sum(vers) / l.brutto * 100, 'b2'], [sum(steuer) / l.brutto * 100, 'b3']])}<p class="lb unterbalken">${hundert} von 100 Euro bleiben bei dir, ${euro(sum(vers) + sum(steuer))} gehen ab</p>${n.wagen ? `<p class="lb">Dein Firmenwagen wird mit ${euro(n.wagen)} versteuert, aber nicht ausgezahlt. Steuerpflichtig zusammen: ${euro(n.st)}</p>` : ''}${jahr !== SV.jahr ? hinweis('gelb', 'Ansehen', `<b>Gerechnet mit den Werten von ${SV.jahr}</b><br>Für ${jahr} hat die App keine eigenen Steuerwerte und Beiträge.`) : ''}${kKnoepfe([['Abrechnung prüfen', 'data-akt="pruefen"']])}${nettohilfe(n)}` : n ? `${kLab('Netto im ' + im)}<h2>Minijob</h2><p class="lb">Bis 603 € im Monat rechnet die App kein Netto.</p>` : `${kLab('Netto im ' + im)}<h2>Deine Steuerklasse fehlt</h2><p class="lb">Für das Netto trag deine Steuerklasse ein.</p>${kKnoepfe([['Steuer und Firmenwagen eintragen', 'data-akt="lohn"']])}` },
+      l && { k: 'netto', name: 'Das bleibt dir', unten: 'geschätzt aus deinen Stunden', wert: da ? euro(n.netto) : '–', auf: () => da ? `${kLab(`Im ${im} bleiben dir`)}${kGross(deut(n.netto), '€')}<p class="lb">geschätzt aus deinen Stunden${l.fix ? '' : jahr * 12 + monat === new Date(heute()).getUTCFullYear() * 12 + new Date(heute()).getUTCMonth() ? ' bis heute' : ''}</p>${kBalken([[n.netto / l.brutto * 100], [sum(vers) / l.brutto * 100, 'b2'], [sum(steuer) / l.brutto * 100, 'b3']])}<p class="lb unterbalken">${hundert} von 100 Euro bleiben bei dir, ${euro(sum(vers) + sum(steuer))} gehen ab</p>${n.wagen ? `<p class="lb">Dein Firmenwagen wird mit ${euro(n.wagen)} versteuert, aber nicht ausgezahlt. Steuerpflichtig zusammen: ${euro(n.st)}</p>` : ''}${jahr !== n.werte.jahr ? hinweis('gelb', 'Ansehen', `<b>Gerechnet mit den Werten von ${n.werte.jahr}</b><br>Für ${jahr} hat die App keine eigenen Steuerwerte und Beiträge.`) : n.werte.vorlaeufig ? hinweis('gelb', 'Ansehen', `<b>Noch nicht endgültig</b><br>${n.werte.vorlaeufig}`) : ''}${kKnoepfe([['Abrechnung prüfen', 'data-akt="pruefen"']])}${nettohilfe(n)}` : n ? `${kLab('Netto im ' + im)}<h2>Minijob</h2><p class="lb">Bis ${n.werte.mini} € im Monat rechnet die App kein Netto.</p>` : `${kLab('Netto im ' + im)}<h2>Deine Steuerklasse fehlt</h2><p class="lb">Für das Netto trag deine Steuerklasse ein.</p>${kKnoepfe([['Steuer und Firmenwagen eintragen', 'data-akt="lohn"']])}` },
       l && { k: 'brutto', name: 'Brutto', unten: l.fix ? 'Monatslohn und Zuschläge' : 'nach echten Stunden', wert: euro(l.brutto), auf: () => `${kLab(`Brutto im ${im}${l.fix || !l.jetzt ? '' : ' bis heute'}`)}${kGross(deut(l.brutto), '€')}${kListe(zeilen)}${wochenstd() || daten.lohn.art === 'stunden' ? '' : '<p class="lb">Trag unten bei „Lohn und Arbeitszeit“ deine Stunden pro Woche ein, dann rechnet die App mit dem festen Monatslohn.</p>'}${bruttohilfe(l)}${l.fix ? auszahlfeld(l) : ''}` },
       vers.length && { k: 'vers', name: 'Versicherungen', unten: 'werden abgezogen', wert: '− ' + euro(sum(vers)), auf: () => `${kLab(`Versicherungen im ${im}`)}${kGross(deut(sum(vers)), '€')}${kListe(vers.map(([a, b]) => [a, euro(b)]))}` },
       da && { k: 'steuer', name: 'Lohnsteuer', unten: mehrsteuer ? 'wird abgezogen' : 'fällt nicht an', wert: '− ' + euro(sum(steuer)), auf: () => `${kLab(`Steuer im ${im}`)}${kGross(deut(sum(steuer)), '€')}${kListe((steuer.length ? steuer : [['Lohnsteuer', 0]]).map(([a, b]) => [a, euro(b)]))}` },
