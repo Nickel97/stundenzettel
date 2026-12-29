@@ -2554,3 +2554,7 @@ html.gerollt .sz :is(.kopf, .kopf-klein) { box-shadow: 0 1px 0 color-mix(in srgb
 .sz .pr article .pr-summe { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding-top: 10px; border-top: 2px solid var(--tinte); font-size: calc(20 * var(--p)); } .sz .pr .pr-summe b { white-space: nowrap; }
 .sz .pr article .recht { margin-top: 12px; color: inherit; font-size: calc(14 * var(--p)); }
 .sz .pr table { overflow-wrap: normal; hyphens: manual; -webkit-hyphens: manual; } .sz .pr td .spanne { white-space: normal; } .sz .pr :is(thead th, tbody b) { white-space: nowrap; } .sz .pr .pr-text, .sz .pr .pr-unten td { overflow-wrap: anywhere; }
+
+/* Monatsplan einlesen (ab Version 62) */
+.sz .blatt-unten > .P-hilfe { margin-inline: 0; } .sz .P-hilfe + .P-hilfe { margin-top: 8px; } .sz .P-abstand { margin-top: 12px; }
+.sz .fund.kurz .P-kopf { width: 100%; min-height: 52px; } .sz .blatt-unten > .P-hinweis { margin: 0 0 12px; } .sz .P-hinweis p + p { margin-top: 6px; }

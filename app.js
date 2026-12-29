@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const APP_VERSION = 61; // immer gleich der Zahl in sw.js
+  const APP_VERSION = 62; // immer gleich der Zahl in sw.js
   const $ = s => document.querySelector(s);
   const $$ = s => document.querySelectorAll(s);
   const app = $('#app');
@@ -374,7 +374,7 @@
       sigK: z.geteilt === true && z.sigK && tag(z.sigK.datum) ? { datum: z.sigK.datum } : null, geteilt: z.geteilt === true, fertigAm: tag(z.fertigAm) || undefined, abgegeben: z.abgegeben === true || undefined
     }));
     return { name: text(d.name), farbe: d.farbe && d.farbe in FARBGRUND ? d.farbe : '', hell: ['hell', 'dunkel'].includes(d.hell) ? d.hell : undefined, gesichert: Number.isInteger(d.gesichert) && d.gesichert <= heute() ? d.gesichert : undefined, lohn: { ...Object.fromEntries(['woche', 'stunde', 'basis', 'so', 'ft', 'na', 'kf', 'kinder', 'kvz', 'zuz', 'km'].map(k => [k, text(d.lohn && d.lohn[k]).slice(0, 8)])), wagen: text(d.lohn && d.lohn.wagen).slice(0, 12), stkl: /^[1-6]$/.test(d.lohn && d.lohn.stkl) ? d.lohn.stkl : '', kirche: d.lohn && d.lohn.kirche === 'ja' ? 'ja' : '', antrieb: d.lohn && /^[he]$/.test(d.lohn.antrieb) ? d.lohn.antrieb : '', art: d.lohn && d.lohn.art === 'stunden' ? 'stunden' : '', nv: zeit(d.lohn && d.lohn.nv), nb: zeit(d.lohn && d.lohn.nb) }, ...Object.fromEntries(Object.keys(GRUND).map(k => [k, [...new Set(Array.isArray(d[k]) ? d[k] : [])].filter(t => Number.isInteger(t) && t % TAG === 0)])), geprueft: Object.fromEntries(Object.entries(d.geprueft || {}).filter(([k, g]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && g && Number.isInteger(g.am)).map(([k, g]) => [k, { am: g.am, konto: Number.isFinite(g.konto) ? g.konto : undefined, anders: Number.isInteger(g.anders) ? g.anders : undefined }])), ausgezahlt: Object.fromEntries(Object.entries(d.ausgezahlt && typeof d.ausgezahlt === 'object' ? d.ausgezahlt : {}).filter(([k, h]) => /^\d{4}-(0[1-9]|1[0-2])$/.test(k) && Number.isFinite(h) && h > 0 && h < 1000)), nachtrag: Object.fromEntries(Object.entries(d.nachtrag && typeof d.nachtrag === 'object' ? d.nachtrag : {}).filter(([k, h]) => Number.isInteger(+k) && +k % TAG === 0 && Number.isFinite(h) && h > 0 && h <= 24)), begruesst: true, infos: (Array.isArray(d.infos) ? d.infos : []).filter(k => k && text(k.name).trim()).map(k => ({ name: text(k.name).trim(), person: text(k.person), tel: text(k.tel), adresse: text(k.adresse), treff: typeof k.treff === 'string' ? k.treff.slice(0, 1000) : '' })), sig: strich(d.sig), kunden: (Array.isArray(d.kunden) ? d.kunden : []).filter(k => k && text(k.name)).map(k => ({ name: text(k.name), ort: text(k.ort) })), zettel,
-      km: kmPruefe(d.km), geplant: (Array.isArray(d.geplant) ? d.geplant : []).filter(g => g && Number.isInteger(g.t) && g.t % TAG === 0 && zeit(g.von) && zeit(g.bis)).slice(0, 300).map((g, i) => ({ id: Date.now().toString(36) + 'g' + i, t: g.t, kunde: text(g.kunde), ort: text(g.ort), von: g.von, bis: g.bis, p: (Array.isArray(g.p) ? g.p : []).filter(Array.isArray).slice(0, 2).map(p => [zeit(p[0]), zeit(p[1])]) })) };
+      km: kmPruefe(d.km), geplant: (Array.isArray(d.geplant) ? d.geplant : []).filter(g => g && Number.isInteger(g.t) && g.t % TAG === 0 && zeit(g.von) && zeit(g.bis)).slice(0, 300).map((g, i) => ({ id: Date.now().toString(36) + 'g' + i, t: g.t, kunde: text(g.kunde), ort: text(g.ort), von: g.von, bis: g.bis, p: (Array.isArray(g.p) ? g.p : []).filter(Array.isArray).slice(0, 2).map(p => [zeit(p[0]), zeit(p[1])]), ...(text(g.notiz) ? { notiz: text(g.notiz) } : {}) })) };
   }
   async function einlesen(datei) {
     let j;
@@ -786,6 +786,7 @@
     if (los) { const m = los.m + (e.t - heute()) / TAG * 1440, jetzt = o.nun >= m; h += `<p class="hz${jetzt ? ' jetztlos' : ''}"><span><b>${jetzt ? 'Jetzt losfahren' : `Losfahren um ${los.um}&nbsp;Uhr`}</b>${los.fahrt}&nbsp;Min. Fahrt${jetzt ? '' : ` und ${los.puffer}&nbsp;Min. Puffer`}</span>${nah ? `<span>${jetzt ? `noch ${dauer(o.s - o.nun)}` : `in ${dauer(m - o.nun)}`}</span>` : ''}</p>`; }
     if (o.laeuft) { const p = Math.round((o.nun - o.s) / (o.e - o.s) * 100), noch = dauer(o.e - o.nun); h += `<p class="hz"><span><b>Läuft gerade</b>${p}&nbsp;% geschafft</span><span>noch ${noch}</span></p>`; }
     else if (o.vorbei && e.t === heute() && e.art === 'arbeit' && !e.r.fehler) h += '<p class="hz"><span><b>Feierabend</b></span></p>';
+    const bereich = e.art === 'plan' && (daten.geplant.find(g => g.id === e.pid) || {}).notiz; if (bereich) h += `<p class="hz"><span><b>Bereich</b>${esc(bereich)}</span></p>`;
     if (notiz) h += `<button type="button" class="hz notiz" data-akt="firma" data-name="${esc(notiz.name)}" aria-label="Notiz zu ${esc(notiz.name)}"><span><b>Notiz</b>${esc(notiz.text)}</span></button>`;
     return h;
   }
@@ -949,7 +950,7 @@
       ${eingerichtet ? '' : aufgabe('rot', 'Dringend', 'App einrichten', 'Vorlage, Name und Unterschrift fehlen noch.', 'data-akt="einrichten"').replace(/^<li/, '<div').replace(/li>$/, 'div>')}${summeW}<div class="tafel">${wochenkarten()}</div>
       ${nachWoche(woche) ? `<div class="ka fz uebernommen"><span class="mitte"><b class="fz-name">Aus der Abrechnung</b><span class="fz-unten">${ALLE7.filter(i => nachMin(woche + i * TAG)).map(i => `${TAGE[i].slice(0, 2)} ${std(nachMin(woche + i * TAG))}`).join(', ')}&nbsp;Std.</span></span><button type="button" class="k k-leer k-klein" data-akt="nachweg">Entfernen</button></div>` : ''}
       ${zuErledigen(alt, eingerichtet)}${pruefliste()}
-      <div class="zw"><button type="button" class="ka" data-akt="zeitraum"><b>Mehrere Tage</b>Urlaub, krank, frei</button><button type="button" class="ka" data-akt="dienstplan"><b>Nachricht lesen</b>Dienste vom Büro</button></div>
+      <div class="zw"><button type="button" class="ka" data-akt="zeitraum"><b>Mehrere Tage</b>Urlaub, krank, frei</button><button type="button" class="ka" data-akt="dienstplan"><b>Plan einlesen</b>Foto oder Nachricht</button></div>
       ${abschnitt('Stundenzettel', '<button type="button" class="k k-leer k-klein" data-akt="neu">Neuer Zettel</button>')}${liste.length ? `<div class="liste ka">${liste.map(wischkarte).join('')}</div>${fertig.length > 1 ? `<div class="doppelt"><button type="button" class="k k-weich" data-akt="allevorschau">Vorher ansehen</button><button type="button" class="k k-voll" data-akt="alle">${fertig.length} PDFs verschicken</button></div>` : ''}` : '<p class="leise zettelleer">In dieser Woche gibt es noch keinen. Er entsteht von selbst, wenn du einen Dienst einträgst.</p>'}
       ${jetzt ? kmReihe() : ''}</div>`;
   }
@@ -1698,7 +1699,7 @@
   function vPlanen() {
     const a = ansicht, d = dienstzeiten({ kunde: a.kunde || '' });
     const bekannt = a.bekannt = [...daten.kunden, ...[...daten.zettel].sort((x, y) => y.mo - x.mo).map(z => ({ name: z.kunde.trim(), ort: z.ort.trim() }))].filter((k, i, l) => k.name && l.findIndex(x => x.name.toLowerCase() === k.name.toLowerCase()) === i).slice(0, 12);
-    return `${kopf('Dienst planen', '', 'firmazu', 'Abbrechen')}<div class="oben-feld P-tagwahl"><button type="button" class="k k-weich U-glas" data-akt="dienstplan">${sym('Einlesen', 22)}Aus einer Nachricht einlesen</button><div class="kopfwahl"><span id="plantag">${plantag()}</span><input type="date" class="sprung" data-plan="tag" value="${ISO(a.tag)}" aria-label="Tag"></div><div id="planwoche">${planwoche()}</div></div>
+    return `${kopf('Dienst planen', '', 'firmazu', 'Abbrechen')}<div class="oben-feld P-tagwahl"><button type="button" class="k k-weich U-glas" data-akt="dienstplan">${sym('Einlesen', 22)}Aus Foto oder Nachricht einlesen</button><div class="kopfwahl"><span id="plantag">${plantag()}</span><input type="date" class="sprung" data-plan="tag" value="${ISO(a.tag)}" aria-label="Tag"></div><div id="planwoche">${planwoche()}</div></div>
       <div class="blatt-unten"><h2 class="titel">Firma</h2>${bekannt.length ? `<div class="P-chips">${bekannt.map((k, i) => `<button type="button" class="wahl P-firma" data-akt="plannimm" data-i="${i}" aria-pressed="${nk(k.name) === nk(a.kunde)}">${kz(k.name, 34)}<span class="U-text">${esc(k.name)}</span></button>`).join('')}</div>` : ''}
       <div class="feldgruppe P-paar${(a.kunde + a.ort).length > 34 || a.kunde.length > 18 ? ' lang' : ''}"><label class="feld"><span class="feld-name">Name</span><span class="feld-kasten"><input type="text" data-plan="kunde" value="${esc(a.kunde)}" placeholder="Name eingeben" autocomplete="off"></span></label><label class="feld"><span class="feld-name">Einsatzort</span><span class="feld-kasten"><input type="text" data-plan="ort" value="${esc(a.ort)}" placeholder="Ort eingeben" autocomplete="off"></span></label></div>
       ${d.length ? `<h2 class="kartentitel P-dienste U-text">Deine Dienste bei ${esc(a.kunde.trim())}</h2><div class="P-chips">${d.map((e, k) => { const an = dienstSchluessel(e) === dienstSchluessel(planTag(a)); return `<button type="button" class="wahl" data-akt="plandienst" data-k="${k}" aria-pressed="${an}">${an ? sym('Erledigt', 18) : ''}<span>${e.von} – ${e.bis}</span><span class="klein">${std(e.min)}&nbsp;Std.</span></button>`; }).join('')}</div>` : '<h2 class="titel P-dienste">Uhrzeit</h2>'}
@@ -1718,7 +1719,28 @@
     if (daten.zettel.some(z => z.mo === mo && z.tage[i] && nk(z.kunde) === n)) return 'Dieser Tag steht schon im Stundenzettel.';
     return '';
   }
+  // Monatsplan mit dem abgleichen, was schon geplant ist. Der Plan gilt für jeden Tag, der darin steht:
+  // gleich = steht schon da, ersetzt = alte Dienste an dem Tag, die der neue ablöst, weg = geplant, aber nicht mehr im Plan
+  const dpGleich = (g, e) => g.t === e.t && g.von === e.von && g.bis === e.bis && Dienstplan.gleich(g.kunde, e.firma);
+  function dpAbgleich(a) {
+    const frei = new Set(), tage = new Set([...a.l.map(e => e.t), ...a.frei.map(f => f.t), ...a.offen]), belegt = t => daten.zettel.some(z => z.mo === montag(t) && z.tage[(t - montag(t)) / TAG]);
+    for (const e of a.l) { e.schon = false; e.ersetzt = []; const g = daten.geplant.find(g => !frei.has(g.id) && dpGleich(g, e)); if (g) { frei.add(g.id); e.schon = !e.notiz || !g.notiz || Dienstplan.gleich(g.notiz, e.notiz) ? 'plan' : false; if (!e.schon) e.ersetzt = [g]; else if (e.notiz && !g.notiz) e.ergaenzt = g.id; } else if (belegt(e.t)) e.schon = 'zettel'; }
+    const nein = new Set((a.weg || []).filter(w => !w.an).map(w => w.g.id)); a.weg = [];
+    for (const g of daten.geplant) {
+      if (frei.has(g.id) || !tage.has(g.t) || g.t < heute() || planErledigt(g)) continue;
+      const e = a.l.filter(e => e.t === g.t && !e.schon).sort((x, y) => Dienstplan.gleich(y.firma, g.kunde) - Dienstplan.gleich(x.firma, g.kunde))[0]; if (e) e.ersetzt.push(g); else a.weg.push({ g, an: !nein.has(g.id) });
+    }
+    for (const e of a.l) { const g = e.ersetzt.find(g => g.von === e.von && g.bis === e.bis); if (g && !e.p.length) e.p = g.p.map(p => [...p]); }
+    a.frei = a.frei.filter(f => ['urlaub', 'krank', 'frei'].includes(f.art) && !grundAm(f.t) && !belegt(f.t));
+  }
   function dpHinweise(e) {
+    if (e.plan) {
+      const l = e.hinweise.map(x => [x]); if (e.t < heute()) l.push(['Der Tag ist schon vorbei.']);
+      if (e.ersetzt.length) l.push(['Geändert. Bisher geplant:', e.ersetzt.map(g => `${g.von} – ${g.bis} bei ${g.kunde}${g.notiz ? ', ' + g.notiz : ''}`).join(', ')]);
+      if (e.unsicher) l.push(['Der Name steht etwas anders im Plan.', 'Ist diese Firma gemeint?']);
+      const g = grundAm(e.t); if (g) l.push(['An dem Tag ist „' + GRUND[g][0] + '“ eingetragen.', e.an ? 'Das wird durch den Dienst ersetzt.' : 'Wählst du den Dienst aus, wird das ersetzt.']);
+      return l;
+    }
     const l = e.hinweise.map(x => [x]), schon = dpSchon(e); if (schon) return [[schon]];
     if (e.t < heute()) l.push(['Der Tag ist schon vorbei.']);
     const da = offenePlaene().filter(g => g.t === e.t); if (da.length) l.push(['An dem Tag ist schon etwas geplant.', da.map(g => g.von + ' – ' + g.bis + ' bei ' + g.kunde).join(', ')]);
@@ -1728,8 +1750,8 @@
     const g = grundAm(e.t); if (g) l.push(['An dem Tag ist „' + GRUND[g][0] + '“ eingetragen.']);
     return l;
   }
-  function dpLesen(text) {
-    const r = Dienstplan.lies(text, { heute: heute(), firmen: unternehmen().map(f => ({ name: f.name, orte: [...f.orte] })) });
+  function dpLesen(text, unsicher = []) {
+    const mit = { heute: heute(), firmen: unternehmen().map(f => ({ name: f.name, orte: [...f.orte], adresse: (f.info.adresse || '').trim() })), unsicher }, plan = Dienstplan.plan(text, mit), r = plan && (plan.l.length || plan.frei.length) ? plan : Dienstplan.lies(text, mit);
     for (const e of r.l) {
       const d = dienstzeiten({ kunde: e.firma });
       if (!e.von && !e.bis && e.art) { // nur „Frühdienst“: Zeit vom häufigsten passenden Dienst bei diesem Unternehmen
@@ -1737,24 +1759,42 @@
         if (passt) { e.von = passt.x.von; e.bis = passt.x.bis; e.geraten = true; }
       }
       if (!e.p.length) { const x = d.find(x => x.von === e.von && x.bis === e.bis && (!e.pause || x.p.reduce((s, p) => s + (min(p[1]) - min(p[0]) + 1440) % 1440, 0) === e.pause)); if (x) e.p = x.p.map(p => [...p]); }
-      e.an = !dpSchon(e);
+      if (r === plan) e.plan = true; else e.an = !dpSchon(e);
     }
+    if (r === plan) { r.plan = true; dpAbgleich(r); for (const e of r.l) e.an = !e.schon && e.t >= heute() && !['urlaub', 'krank'].includes(grundAm(e.t)); for (const f of r.frei) f.an = f.t >= heute(); }
     return r;
   }
   function dpKarte(e, i) {
     const f = dpFehler(e), h = dpHinweise(e), auf = e.auf, r = rechne(dpTag(e)), name = esc(e.firma) || 'Firma fehlt';
     const text = (name, wert, attr) => `<label class="feld"><span class="feld-name">${name}</span><span class="feld-kasten"><input type="text" ${attr} data-i="${i}" value="${esc(wert)}" autocomplete="off"></span></label>`;
-    return `<li class="karte fund${e.an ? '' : ' aus'}"><div class="P-reihe"><button type="button" class="P-kopf" role="checkbox" aria-checked="${!!e.an}" data-akt="dpan" data-i="${i}"><span class="haken" aria-hidden="true"><span>${sym('Erledigt', 20)}</span></span>${kz(e.firma, 44, 'geplant')}<span class="P-text"><span class="stark U-text">${name}</span><span>${tagvoll(e.t)}</span><span class="P-dauer"><span>${e.von || '?'} – ${e.bis || '?'}</span>${!f ? `<span class="leise">${std(r.min)}&nbsp;Std.</span>` : ''}</span></span></button><button type="button" class="k k-leer k-klein P-auf" data-akt="dpauf" data-i="${i}" aria-expanded="${!!auf}" aria-label="${name}, ${tagvoll(e.t)} ${auf ? 'fertig' : 'ändern'}">${auf ? 'Fertig' : 'Ändern'}</button></div>
+    return `<li class="karte fund${e.an ? '' : ' aus'}"><div class="P-reihe"><button type="button" class="P-kopf" role="checkbox" aria-checked="${!!e.an}" data-akt="dpan" data-i="${i}"><span class="haken" aria-hidden="true"><span>${sym('Erledigt', 20)}</span></span>${e.plan ? '' : kz(e.firma, 44, 'geplant')}<span class="P-text"><span class="stark U-text">${name}</span>${e.notiz ? `<span class="klein leise U-text">${esc(e.notiz)}</span>` : ''}<span>${tagvoll(e.t)}</span><span class="P-dauer"><span>${e.von || '?'} – ${e.bis || '?'}</span>${!f ? `<span class="leise">${std(r.min)}&nbsp;Std.</span>` : ''}</span></span></button><button type="button" class="k k-leer k-klein P-auf" data-akt="dpauf" data-i="${i}" aria-expanded="${!!auf}" aria-label="${name}, ${tagvoll(e.t)} ${auf ? 'fertig' : 'ändern'}">${auf ? 'Fertig' : 'Ändern'}</button></div>
       ${f ? `<div class="hinweis rot klein P-hinweis">${sym('Dringend', 20)}<p class="stark">${esc(f)}</p></div>` : ''}${h.length ? `<div class="hinweis gelb klein P-hinweis">${sym('Ansehen', 20)}<div>${h.map(x => `<p><span class="stark">${esc(x[0])}</span>${x[1] ? '<br>' + esc(x[1]) : ''}</p>`).join('')}</div></div>` : ''}
-      ${auf ? `<div class="feldgruppe P-felder">${text('Name', e.firma, 'data-dp="firma" list="dpfirmen"')}${text('Einsatzort', e.ort, 'data-dp="ort"')}<label class="feld"><span class="feld-name">Tag</span><span class="feld-kasten">${sym('Monat', 22)}<input type="date" data-dp="t" data-i="${i}" value="${ISO(e.t)}"></span></label>
+      ${auf ? `<div class="feldgruppe P-felder">${text('Name', e.firma, 'data-dp="firma" list="dpfirmen"')}${text('Einsatzort', e.ort, 'data-dp="ort"')}${e.plan ? text('Bereich', e.notiz, 'data-dp="notiz"') : ''}<label class="feld"><span class="feld-name">Tag</span><span class="feld-kasten">${sym('Monat', 22)}<input type="date" data-dp="t" data-i="${i}" value="${ISO(e.t)}"></span></label>
         <div class="P-paar">${zeitfeld('Beginn', `data-dp="von" data-i="${i}"`, e.von)}${zeitfeld('Ende', `data-dp="bis" data-i="${i}"`, e.bis)}</div>
         <div class="P-paar">${zeitfeld('Pause von', `data-dp="p0" data-i="${i}"`, (e.p[0] || [''])[0])}${zeitfeld('Pause bis', `data-dp="p1" data-i="${i}"`, (e.p[0] || ['', ''])[1])}</div></div>` : ''}</li>`;
   }
+  // Gelesener Monatsplan: neu und geändert als Karten, der Rest kurz
+  const dpZahl = a => a.l.filter(e => !e.schon && e.an).length + a.frei.filter(f => f.an).length + a.weg.filter(w => w.an).length;
+  function vMonatsplan(name) {
+    const a = ansicht, neu = a.l.filter(e => !e.schon), da = a.l.filter(e => e.schon), geaendert = neu.filter(e => e.ersetzt.length).length, n = dpZahl(a), tage = l => l.map(t => tagkurz(t).replace(' ', '&nbsp;')).join(', ');
+    const haken = (akt, i, an, oben, unten) => `<li class="karte fund kurz${an ? '' : ' aus'}"><button type="button" class="P-kopf" role="checkbox" aria-checked="${!!an}" data-akt="${akt}" data-i="${i}"><span class="haken" aria-hidden="true"><span>${sym('Erledigt', 20)}</span></span><span class="P-text"><span class="stark U-text">${oben}</span><span class="U-text">${unten}</span></span></button></li>`;
+    const neueFirmen = [...new Map(neu.filter(e => e.an && !daten.kunden.concat(daten.infos).some(k => nk(k.name) === nk(e.firma)) && e.firma.trim()).map(e => [nk(e.firma), e])).values()];
+    return `${kopf(name, '', 'dpzurueck')}<div class="oben-feld P-oben"><p class="P-zahl"><span class="zahl-mittel">${a.l.length}</span><span class="titel">${a.l.length === 1 ? 'Dienst' : 'Dienste'} im Plan</span></p><p>${[neu.length - geaendert && (neu.length - geaendert) + ' neu', geaendert && geaendert + ' geändert', da.length && da.length + (da.length === 1 ? ' steht' : ' stehen') + ' schon in der App', a.weg.length && a.weg.length + ' nicht mehr im Plan'].filter(Boolean).join(', ')}${neu.length || a.weg.length ? '. Bitte kurz mit dem Plan vergleichen.' : '.'}</p></div>
+      <datalist id="dpfirmen">${unternehmen().map(f => `<option value="${esc(f.name)}"></option>`).join('')}</datalist><div class="blatt-unten">
+      ${a.fehlt.length || a.rest.length ? `<div class="hinweis gelb klein P-hinweis">${sym('Ansehen', 20)}<div>${a.fehlt.length ? `<p><span class="stark">${a.fehlt.length > 8 ? a.fehlt.length + ' Tage' : tage(a.fehlt)} nicht gefunden.</span><br>Sieh dort bitte selbst im Plan nach.</p>` : ''}${a.rest.length ? `<p><span class="stark">Nicht verstanden:</span> ${a.rest.map(esc).join('; ')}</p>` : ''}</div></div>` : ''}
+      ${neueFirmen.length ? `<div class="hinweis gelb klein P-hinweis">${sym('Ansehen', 20)}<div><p><span class="stark">${neueFirmen.length === 1 ? 'Neue Firma' : 'Neue Firmen'}, stimmt der Name?</span></p>${neueFirmen.map(e => `<p class="U-text">${esc(e.firma)}${e.adresse ? '<br>' + esc(e.adresse) : ''}</p>`).join('')}<p>Ändere den Namen einmal, dann gilt er für alle Tage.</p></div></div>` : ''}
+      ${neu.length ? `<ul class="P-liste">${a.l.map((e, i) => e.schon ? '' : dpKarte(e, i)).join('')}</ul>` : ''}
+      ${a.weg.length ? `${abschnitt('Nicht mehr im Plan')}<p class="leise">Diese Dienste sind in der App geplant, stehen aber nicht mehr im Plan. Mit Haken werden sie entfernt.</p><ul class="P-liste P-abstand">${a.weg.map((w, i) => haken('dpweg', i, w.an, esc(w.g.kunde), `${tagvoll(w.g.t)}, ${w.g.von} – ${w.g.bis}`)).join('')}</ul>` : ''}
+      ${a.frei.length ? `${abschnitt('Freie Tage')}<ul class="P-liste">${a.frei.map((f, i) => haken('dpfrei', i, f.an, GRUND[f.art][0], tagvoll(f.t))).join('')}</ul>` : ''}
+      ${da.length ? `<p class="leise P-hilfe">Schon in der App: ${tage(da.map(e => e.t))} Diese Dienste werden nicht noch einmal angelegt.</p>` : ''}${a.offen.length ? `<p class="leise P-hilfe">Noch offen im Plan: ${tage(a.offen)}</p>` : ''}
+      <p class="klein leise P-hilfe">Pausen stehen nicht im Plan, die trägst du nach dem Dienst ein. Übernommen wird erst, wenn du unten auf den Knopf tippst.</p></div>
+      <div class="fest"><button type="button" class="k k-voll k-gross" data-akt="${n || neu.length || a.weg.length || a.frei.length ? 'dpspeichern' : 'woche'}"${n || !(neu.length || a.weg.length || a.frei.length) ? '' : ' disabled'}>${n ? 'Plan übernehmen' : neu.length || a.weg.length || a.frei.length ? 'Nichts ausgewählt' : 'Alles aktuell'}</button></div>`;
+  }
   function vDienstplan() {
-    const a = ansicht, name = 'Dienstplan einlesen';
-    if (a.nichts) return `${kopf(name, '', 'dpzurueck')}<div class="oben-feld"></div><div class="blatt-unten P-nichts">${leer('Keine Dienste gefunden', 'Es müssen Tag und Uhrzeit in der Nachricht stehen. Am besten klappt es so:<br><span class="stark">Di 22.12. Musterhaus<br>06:00 – 14:00</span>', '<button type="button" class="k k-leer" data-akt="planen">Dienst selbst planen</button>', 'lupe')}</div>
+    const a = ansicht, name = 'Dienstplan einlesen'; if (a.l && a.plan) return vMonatsplan(name);
+    if (a.nichts) return a.foto ? `${kopf(name, '', 'dpzurueck')}<div class="oben-feld"></div><div class="blatt-unten P-nichts">${leer('Plan nicht erkannt', 'Fotografiere den ganzen Plan gerade von oben, bei gutem Licht und ohne Schatten. Am besten klappt ein Bildschirmfoto.', '<button type="button" class="k k-leer" data-akt="planen">Dienst selbst planen</button>', 'lupe')}</div><div class="fest"><button type="button" class="k k-voll k-gross" data-akt="dpfoto">Neues Foto</button></div>` : `${kopf(name, '', 'dpzurueck')}<div class="oben-feld"></div><div class="blatt-unten P-nichts">${leer('Keine Dienste gefunden', 'Es müssen Tag und Uhrzeit in der Nachricht stehen. Am besten klappt es so:<br><span class="stark">Di 22.12. Musterhaus<br>06:00 – 14:00</span>', '<button type="button" class="k k-leer" data-akt="planen">Dienst selbst planen</button>', 'lupe')}</div>
       <div class="fest"><button type="button" class="k k-voll k-gross" data-akt="dpzurueck">Nachricht ändern</button></div>`;
-    if (!a.l) return `${kopf(name, '', 'firmazu', 'Abbrechen')}<div class="P-nachricht"><p class="leise">Die App sucht Tag, Uhrzeit und Firma aus der Nachricht mit deinen Diensten heraus.</p><div class="feld"><label><span class="feld-name">Nachricht vom Büro</span><span class="feld-kasten"><textarea id="dptext" rows="9" maxlength="20000" placeholder="Nachricht hier einfügen, zum Beispiel:&#10;Di 22.12. 06:00 – 14:00 Musterhaus">${esc(a.text || '')}</textarea></span></label></div><p class="feld-hinweis rot F-fehler">${sym('Dringend', 20)}<span id="dpfehler" role="alert"></span></p>
+    if (!a.l) return `${kopf(name, '', 'firmazu', 'Abbrechen')}<div class="P-nachricht"><button type="button" class="k k-voll k-gross" data-akt="dpfoto">Foto vom Monatsplan</button><p class="klein leise P-privat">Fotografiere den Plan gerade von oben oder nimm ein Bildschirmfoto. Das Bild bleibt auf deinem iPhone und wird nicht gespeichert.</p><div class="feld"><label><span class="feld-name">Oder Nachricht vom Büro</span><span class="feld-kasten"><textarea id="dptext" rows="9" maxlength="20000" placeholder="Nachricht hier einfügen, zum Beispiel:&#10;Di 22.12. 06:00 – 14:00 Musterhaus">${esc(a.text || '')}</textarea></span></label></div><p class="feld-hinweis rot F-fehler">${sym('Dringend', 20)}<span id="dpfehler" role="alert"></span></p>
       ${navigator.clipboard && navigator.clipboard.readText ? `<button type="button" class="k k-weich U-glas" data-akt="dpeinfuegen">${sym('Einfuegen', 22)}Kopierte Nachricht einfügen</button>` : ''}<p class="klein leise P-privat">Die Nachricht bleibt auf deinem iPhone und wird nicht gespeichert.</p></div>
       <div class="fest P-fest"><button type="button" class="k k-voll k-gross" data-akt="dplesen">${sym('Suchen', 22)}Dienste suchen</button></div>`;
     const n = a.l.filter(e => e.an).length;
@@ -2489,7 +2529,7 @@
     },
     planen(b) { const k = b && b.dataset && b.dataset.i !== undefined && (ansicht.bekannt || [])[b.dataset.i]; ansicht = { art: 'planen', zurueck: ansicht, tag: b && b.dataset && +b.dataset.t || (woche > heute() ? woche : heute() + TAG), kunde: k ? k.name : '', ort: k ? k.ort : '', von: '', bis: '', p: [['', '']] }; zeige(); },
     dienstplan() { ansicht = { art: 'dienstplan', zurueck: ansicht, text: '' }; zeige(); },
-    dpzurueck() { ansicht.l = null; ansicht.nichts = false; zeige(); },
+    dpzurueck() { ansicht.l = null; ansicht.nichts = ansicht.plan = ansicht.foto = false; zeige(); },
     async dpeinfuegen() {
       const a = ansicht; let t = ''; try { t = await navigator.clipboard.readText(); } catch (e) { }
       if (ansicht !== a || a.l) return;
@@ -2498,15 +2538,31 @@
     },
     dplesen() {
       const a = ansicht; if (!a.text.trim()) { $('#dpfehler').textContent = 'Bitte zuerst die Nachricht einfügen.'; wackle($('#dptext')); return; }
-      const r = dpLesen(a.text); if (!r.l.length) { a.nichts = true; zeige(); return; }
-      a.l = r.l; a.rest = r.rest; zeige();
+      const r = dpLesen(a.text); if (!r.l.length && !r.plan) { a.nichts = true; zeige(); return; }
+      Object.assign(a, r); zeige();
     },
+    dpfoto() { const f = $('#planbild'); f.value = ''; f.click(); },
+    dpweg(b) { const w = ansicht.weg[b.dataset.i]; w.an = !w.an; zeige(false); },
+    dpfrei(b) { const f = ansicht.frei[b.dataset.i]; f.an = !f.an; zeige(false); },
     dpan(b) { const e = ansicht.l[b.dataset.i]; e.an = !e.an; zeige(false); },
     dpauf(b) { const e = ansicht.l[b.dataset.i]; e.auf = !e.auf; zeige(false); },
     dpspeichern() {
-      const l = ansicht.l.filter(e => e.an), f = l.find(dpFehler); if (!l.length) return;
+      const a = ansicht; if (a.plan) dpAbgleich(a); const l = a.l.filter(e => e.an && !e.schon), f = l.find(dpFehler); if (a.plan ? !dpZahl(a) : !l.length) { if (a.plan) zeige(false); return; }
       if (f) { f.auf = true; zeige(false); const k = app.querySelectorAll('.fund')[ansicht.l.indexOf(f)]; k.scrollIntoView({ block: 'center' }); wackle(k); melde(`${tagkurz(f.t)}: ${dpFehler(f)}`); return; }
       const vorher = JSON.stringify(daten);
+      if (a.plan) {
+        const weg = new Set([...l.flatMap(e => e.ersetzt.map(g => g.id)), ...a.weg.filter(w => w.an).map(w => w.g.id)]), frei = a.frei.filter(f => f.an), tage = new Set(l.map(e => e.t));
+        daten.geplant = daten.geplant.filter(g => !weg.has(g.id)); for (const k in GRUND) if (k !== 'feier') daten[k] = daten[k].filter(t => !tage.has(t));
+        for (const f of frei) if (!tage.has(f.t)) daten[f.art].push(f.t);
+        for (const e of a.l) if (e.ergaenzt) { const g = daten.geplant.find(g => g.id === e.ergaenzt); if (g) g.notiz = e.notiz; }
+        for (const e of l) {
+          // Zweimal derselbe Dienst im Plan oder nach dem Ändern: nur einmal anlegen
+          if (daten.geplant.some(g => dpGleich(g, e))) continue;
+          const name = e.firma.trim(), ort = e.ort.trim(); daten.geplant.push({ id: neueId(), t: e.t, kunde: name, ort, von: e.von, bis: e.bis, p: e.p.filter(p => p[0] && p[1]).map(p => [...p]), ...(e.notiz.trim() ? { notiz: e.notiz.trim() } : {}) }); merkeKunde({ kunde: name, ort });
+          if (e.adresse) { let k = infoZu(name); if (!k) daten.infos.push(k = { name, person: '', tel: '', adresse: '', treff: '' }); if (!k.adresse) k.adresse = e.adresse; }
+        }
+        const alle = [...l, ...frei, ...a.weg.filter(w => w.an).map(w => w.g)]; woche = montag(Math.min(...alle.map(e => e.t))); if (!speichern()) return; ansicht = { art: 'woche' }; zeige(); meldeRueck('Plan übernommen.', vorher); return;
+      }
       for (const e of l) { daten.geplant.push({ id: neueId(), t: e.t, kunde: e.firma.trim(), ort: e.ort.trim(), von: e.von, bis: e.bis, p: e.p.filter(p => p[0] && p[1]).map(p => [...p]) }); merkeKunde({ kunde: e.firma, ort: e.ort }); }
       woche = montag(Math.min(...l.map(e => e.t))); speichern(); ansicht = { art: 'woche' }; zeige(); meldeRueck(l.length === 1 ? '1 Dienst geplant.' : l.length + ' Dienste geplant.', vorher);
     },
@@ -3053,7 +3109,7 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
     }
     if (f.id === 'dptext') { ansicht.text = f.value; $('#dpfehler').textContent = ''; return; }
     if (d.dp) {
-      const e = ansicht.l[d.i]; if (d.dp === 't') { const v = Date.parse(f.value); if (Number.isFinite(v)) e.t = v; } else if (d.dp[0] === 'p') { if (!e.p.length) e.p = [['', '']]; e.p[0][+d.dp[1]] = f.value; if (!e.p[0][0] && !e.p[0][1]) e.p.shift(); } else e[d.dp] = f.value;
+      const e = ansicht.l[d.i]; if (d.dp === 't') { const v = Date.parse(f.value); if (Number.isFinite(v)) e.t = v; } else if (d.dp[0] === 'p') { if (!e.p.length) e.p = [['', '']]; e.p[0][+d.dp[1]] = f.value; if (!e.p[0][0] && !e.p[0][1]) e.p.shift(); } else { if (ansicht.plan && d.dp === 'firma') { const alt = e.firma; for (const x of ansicht.l) if (x !== e && x.firma === alt) { x.firma = f.value; x.neu = x.unsicher = false; } } e[d.dp] = f.value; }
       if (d.dp === 'firma') e.neu = e.unsicher = false; if (d.dp === 'von' || d.dp === 'bis') e.geraten = false; if (d.dp === 't') e.hinweise = []; return;
     }
     if (d.zr) { ansicht[d.zr] = f.value; if (d.zr === 'von' && ansicht.bis < f.value) { ansicht.bis = f.value; $('[data-zr=bis]').value = f.value; } $('#zrinfo').innerHTML = zeitraumInfo(); return; }
@@ -3088,6 +3144,15 @@ d.innerHTML = `<div class="griff" aria-hidden="true"></div>${titel ? `<p class="
     zeige(false); melde('Vorlage geladen.');
   });
 
+  // Foto vom Monatsplan: lesen und zum Prüfen zeigen. Das Bild wird nicht gespeichert
+  $('#planbild').addEventListener('change', async e => {
+    const f = e.target.files[0], a = ansicht; e.target.value = ''; if (!f || a.art !== 'dienstplan') return;
+    warten('Plan wird gelesen<br><span class="klein leise">Beim ersten Mal dauert es etwas länger.</span>'); let g = null, fehler = '';
+    try { await new Promise(r => setTimeout(r, 60)); g = await Planfoto.lies(f); } catch (x) { fehler = !navigator.onLine ? 'Beim ersten Foto braucht die App einmal Internet.' : 'Das Foto ließ sich nicht lesen. Versuch es bitte noch einmal.'; }
+    warten(''); if (ansicht !== a) return; if (!g) { melde(fehler); return; }
+    a.l = null; a.plan = a.nichts = false; a.foto = true; const r = dpLesen(g.text, g.unsicher);
+    if (!r.l.length && !r.plan) a.nichts = true; else Object.assign(a, r); zeige();
+  });
   $('#abrechnung').addEventListener('change', async e => { const d = e.target.files[0]; e.target.value = ''; if (d) pruefeAbrechnung(new Uint8Array(await d.arrayBuffer()), '', d.name); });
   app.addEventListener('keydown', e => {
     if (e.key !== 'Enter') return; if (e.target.id === 'suche') { e.target.blur(); return; } if (['pw', 'pw2'].includes(e.target.id)) { const b = $('#app :is([data-akt=sichernmit], [data-akt=entsperre], [data-akt=pwoeffnen])'); if (b) b.click(); return; }

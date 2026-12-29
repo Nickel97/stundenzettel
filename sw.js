@@ -1,11 +1,12 @@
 /* Macht die App offline nutzbar. Nach JEDER Änderung VERSION hier und APP_VERSION in app.js hochzählen. */
-const VERSION = 'stundenzettel-61';
-const DATEIEN = ['./', 'index.html', 'stil.css', 'Nunito.woff2', 'Nunito-ext.woff2', 'app.js', 'pdf.js', 'abrechnung.js', 'tabelle.js', 'lohnsteuer.js', 'dienstplan.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const VERSION = 'stundenzettel-62';
+const DATEIEN = ['./', 'index.html', 'stil.css', 'Nunito.woff2', 'Nunito-ext.woff2', 'app.js', 'pdf.js', 'abrechnung.js', 'tabelle.js', 'lohnsteuer.js', 'dienstplan.js', 'planfoto.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' }))))
     .then(vorrat).then(() => self.skipWaiting())));
 // Die PDF-Vorschau ist groß und ändert sich nie: eigener Vorrat, wird nur einmal geladen. Klappt das nicht, lädt sie die App beim ersten Öffnen
 const PDFWERK = 'pdfjs-4', PDFDATEIEN = ['pdfjs-4.js', 'pdfjs-4-worker.js'];
+const LESEWERK = 'leser-7', LESEDATEIEN = ['leser-7.js', 'leser-7-worker.js', 'leser-7-kern.js', 'deu.traineddata.gz'];
 const vorrat = () => caches.open(PDFWERK).then(async c => { for (const d of PDFDATEIEN) if (!await c.match(d)) await c.add(d); }).catch(() => {});
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(async k => {
@@ -43,6 +44,8 @@ self.addEventListener('notificationclick', e => {
 });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  if (PDFDATEIEN.some(d => e.request.url.split('?')[0].endsWith('/' + d))) { e.respondWith(caches.open(PDFWERK).then(async c => { const t = await c.match(e.request, { ignoreSearch: true }); if (t) return t; const r = await fetch(e.request); if (r.ok) c.put(e.request, r.clone()); return r; })); return; }
+  // Leseprogramm für Fotos: erst beim ersten Foto laden, danach auch ohne Internet da
+  const leser = LESEDATEIEN.some(d => e.request.url.split('?')[0].endsWith('/' + d));
+  if (leser || PDFDATEIEN.some(d => e.request.url.split('?')[0].endsWith('/' + d))) { e.respondWith(caches.open(leser ? LESEWERK : PDFWERK).then(async c => { const t = await c.match(e.request, { ignoreSearch: true }); if (t) return t; const r = await fetch(e.request); if (r.ok) c.put(e.request, r.clone()); return r; })); return; }
   e.respondWith(caches.open(VERSION).then(c => c.match(e.request, { ignoreSearch: true })).then(t => t || fetch(e.request)));
 });

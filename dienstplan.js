@@ -109,6 +109,68 @@ const Dienstplan = (() => {
     const schon = new Set(), einmal = l.filter(e => { const k = [e.t, e.von, e.bis, norm(e.firma)].join('|'); return schon.has(k) ? false : schon.add(k); });
     return { l: einmal.sort((a, b) => a.t - b.t || a.von.localeCompare(b.von)).slice(0, 60), rest: [...new Set(rest)].slice(0, 20) };
   }
-  return { lies };
+  /* Monatsplan als Tabelle (Foto oder kopiert): je Tag eine Zeile mit Datum, Haus und Uhrzeit, unten die Adressen.
+     plan(text, { heute, firmen, unsicher: [schlecht lesbare Zeilen] }) -> null, wenn es kein solcher Plan ist, sonst
+     { l: [wie bei lies, dazu notiz (Wohnbereich) und adresse], frei: [{ t, art }], offen: [t], fehlt: [t], rest } */
+  const weit = (a, b) => { let v = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { const n = [i]; for (let j = 1; j <= b.length; j++) n[j] = Math.min(v[j] + 1, n[j - 1] + 1, v[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); v = n; } return v[b.length]; };
+  // Gleicher Name trotz einzelner falsch gelesener Buchstaben; Zahlen müssen stimmen („Haus 1“ ist nicht „Haus 2“)
+  function gleich(a, b) {
+    const x = norm(a), y = norm(b); if (!x || !y) return false; if (x === y) return true;
+    if ((x.match(/\d+/g) || []).join() !== (y.match(/\d+/g) || []).join()) return false;
+    const p = x.replace(/ /g, ''), q = y.replace(/ /g, ''), n = Math.max(p.length, q.length); return n > 7 && weit(p, q) <= Math.floor(n * .13);
+  }
+  const PLZ = /^\W*(.*?)[,;]?\s*([^,;]*\d+\s?[a-z]?)\s*[,;]\s*(\d{5})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]*[a-zäöüß])/;
+  function plan(text, { heute, firmen = [], unsicher = [] }) {
+    const zeilen = String(text || '').slice(0, 20000).replace(/[\u200b-\u200f\u2060-\u2069\ufeff]/g, '').replace(/[\u00a0\u202f\t]/g, ' ').replace(/[‐‑‒–—−]/g, '-').normalize('NFC').replace(/£(?=[a-zäöü])/g, 'E').replace(/£/g, '').replace(/(^|[^A-Za-zÄÖÜäöüß])St[.,]{1,2}(?=\s?[A-ZÄÖÜ])/g, '$1St.').split(/\r\n?|\n/).map(z => z.trim()).filter(Boolean);
+    const DATUM = /^(?:\S\s+)?[^\dA-Za-zÄÖÜäöüß]{0,4}(?:(?:Mo|Di|Mi|Do|Fr|Sa|So)[a-zä]*[.,]?\s*)?([0-3]?\d)[.,]\s?([01]\d|[1-9](?!\d))(?:\d(?!\d)|\.?(20\d\d|\d\d(?!\d|[:.]\d)))?[.,|\]]?(?=\s|$)/i;
+    const ENG = /^[^\dA-Za-zÄÖÜäöüß]{0,4}([0-3]\d)([01]\d)\d{0,2}[.,|\]]?(?=\s+[A-ZÄÖÜ])/; // „0601 Noch offen“: Punkt nicht erkannt
+    const reihen = [], adressen = [], rest = []; let r = null;
+    for (const z of zeilen) {
+      const m = DATUM.exec(z) || ENG.exec(z), a = !m && PLZ.exec(z);
+      if (m && +m[1] >= 1 && +m[1] <= 31 && +m[2] >= 1 && +m[2] <= 12) reihen.push(r = { d: +m[1], m: +m[2], j: m[3] ? +m[3] % 100 + 2000 : 0, s: z.slice(m[0].length).trim(), roh: z, blass: unsicher.includes(z) });
+      else if (a) { adressen.push({ firma: a[1].replace(/[\s,;]+$/, ''), adresse: a[2].trim() + ', ' + a[3] + ' ' + a[4].trim(), ort: a[4].trim() }); r = null; }
+      else if (r) { r.s += ' ' + z; r.roh += ' ' + z; if (unsicher.includes(z)) r.blass = true; }
+    }
+    const STATUS = [['urlaub', /urlaub/i], ['krank', /krank(?!en)/i], ['offen', /offen|n\.?\s?n\.?$/i], ['frei', /frei(?![a-zäöü])/i]], stand = s => (STATUS.find(x => x[1].test(s)) || [''])[0];
+    if (reihen.length < 5 || !(reihen.length >= 10 || reihen.some(x => stand(x.s)))) return null;
+    // Falsch gelesener Monat mitten in einer Reihe: Der Tag davor und danach passen zusammen
+    reihen.forEach((x, i) => { const v = reihen[i - 1], n = reihen[i + 1]; if (v && n && v.m === n.m && x.m !== v.m && x.d === v.d + 1 && n.d === x.d + 1) { x.m = v.m; } });
+    // Oder fast alle Zeilen haben denselben Monat und die Tage zählen damit sauber hoch
+    { const z = new Map(); for (const x of reihen) z.set(x.m, (z.get(x.m) || 0) + 1); const [m, n] = [...z].sort((a, b) => b[1] - a[1])[0];
+      if (n >= reihen.length * .6 && n < reihen.length && reihen.every((x, i) => !i || x.d >= reihen[i - 1].d)) for (const x of reihen) if (x.m !== m) { x.m = m; x.blass = true; } }
+    // Tag verlesen, aber davor und danach passt genau einer dazwischen
+    reihen.forEach((x, i) => { const v = reihen[i - 1], n = reihen[i + 1]; if (v && n && v.m === n.m && n.d === v.d + 2 && x.d !== v.d + 1) { x.d = v.d + 1; x.m = v.m; x.blass = true; } });
+    const bau = (x, y) => { const t = Date.UTC(y, x.m - 1, x.d); return new Date(t).getUTCDate() === x.d ? t : null; }, jahr = new Date(heute).getUTCFullYear();
+    // Ohne Jahr: das Jahr, in dem der Plan am nächsten an heute liegt
+    for (const x of reihen) x.t = x.j ? bau(x, x.j) : [jahr - 1, jahr, jahr + 1].map(y => bau(x, y)).filter(t => t !== null).sort((a, b) => Math.abs(a - heute) - Math.abs(b - heute))[0] ?? null;
+    const finde = firmenfinder(firmen), l = [], frei = [], offen = [], namen = [], bereiche = [];
+    // Häufigste Schreibweise gewinnt, bekannte Unternehmen zuerst
+    const merke = (liste, s) => { let g = liste.find(g => gleich(g.formen.keys().next().value, s)); if (!g) liste.push(g = { formen: new Map() }); g.formen.set(s, (g.formen.get(s) || 0) + 1); return g; }, beste = g => {
+      const f = [...g.formen], wert = s => f.reduce((x, [o, n]) => x + n * weit(s, o), 0), [s] = f.map(([s, n]) => [s, wert(s) - n * .01]).sort((a, b) => a[1] - b[1])[0], l = f.filter(x => x[0].length === s.length);
+      // Buchstabe für Buchstabe die Mehrheit aus gleich langen Schreibweisen
+      return [...s].map((c, i) => { const z = new Map(); for (const [o, n] of l) z.set(o[i], (z.get(o[i]) || 0) + n); const [b, n] = [...z].sort((a, b) => b[1] - a[1])[0]; return n > (z.get(c) || 0) ? b : c; }).join('');
+    };
+    for (const x of reihen) {
+      if (x.t === null) { rest.push(x.roh); continue; }
+      let s = x.s.replace(/[|\[\]{}]/g, ' '); const zeiten = [];
+      s = s.replace(/(\d{1,2}|[O0]\d)\s?[:.;,]\s?(\d{2}|\d[O0]|[O0]{2})\s*(?:uhr)?\s*(?:-|bis|~)\s*(\d{1,2}|[O0]\d)\s?[:.;,]\s?(\d{2}|\d[O0]|[O0]{2})\s*(?:uhr|h(?![a-zäöü]))?/gi, (g, a, b, c, d) => { const n = y => y.replace(/O/gi, '0'), v = uhr(n(a), n(b)), e = uhr(n(c), n(d)); if (!v || !e || v === e) return g; zeiten.push([v, e]); return ' '; });
+      s = s.replace(/(^|\s)uhr(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').replace(/^[\s,.;:_=~-]+|[\s,;:_=~-]+$/g, ''); const st = zeiten.length ? '' : stand(s);
+      if (st === 'offen' || !zeiten.length && !/[a-zäöüß]{3}/i.test(s)) { offen.push(x.t); continue; }
+      if (st) { frei.push({ t: x.t, art: st }); continue; }
+      const teil = /^(.*?)(?:\s*[,;]\s*|\s+(?=(?:Wohnbereich|WB|Station|Etage|Ebene)(?:\s|$)))(.*)$/.exec(s), firma = (teil ? teil[1] : s).slice(0, 80).trim(), bereich = (teil ? teil[2] : '').slice(0, 80).trim();
+      const g = firma ? merke(namen, firma) : null, b = bereich ? merke(bereiche, bereich) : null;
+      for (const z of zeiten.length ? zeiten : [['', '']]) l.push({ t: x.t, von: z[0], bis: z[1], p: [], pause: 0, art: '', g, b, unsicher: false, hinweise: x.blass ? ['Diese Zeile war schlecht zu lesen.'] : [], roh: x.roh });
+    }
+    for (const a of adressen) if (namen.some(g => gleich(g.formen.keys().next().value, a.firma))) merke(namen, a.firma);
+    for (const e of l) {
+      const name = e.g ? beste(e.g) : '', ad = name && adressen.find(a => gleich(a.firma, name)), k = name && (firmen.find(f => gleich(f.name, name)) || ad && firmen.find(f => f.adresse && gleich(f.adresse, ad.adresse)) || (finde(name) || {}).f);
+      e.firma = k ? k.name : name; e.neu = !k && !!name; e.unsicher = !!k && !gleich(k.name, name);
+      e.adresse = ad ? ad.adresse : ''; e.ort = k && (k.orte || [])[0] || (ad ? ad.ort : ''); e.notiz = e.b ? beste(e.b) : ''; { const kurz = e.notiz.replace(/\s+\S$/, ''), o = kurz !== e.notiz && e.b.formen.get(e.notiz) === 1 && bereiche.find(g => gleich(beste(g), kurz)); if (o) e.notiz = beste(o); } // einzelnes Zeichen vom Rand delete e.g; delete e.b;
+      if (e.von && e.bis) { const h = ((+e.bis.slice(0, 2) * 60 + +e.bis.slice(3) - e.von.slice(0, 2) * 60 - +e.von.slice(3)) + 1440) % 1440 / 60; if (h < 3 || h > 12.5) e.hinweise.push('Ungewöhnliche Uhrzeit, bitte vergleichen.'); }
+    }
+    const da = new Set(reihen.map(x => x.t).filter(t => t !== null)), alle = [...da].sort((a, b) => a - b), fehlt = []; for (let t = alle[0]; t < alle[alle.length - 1] && fehlt.length < 40; t += TAG) if (!da.has(t)) fehlt.push(t);
+    return { l: l.sort((a, b) => a.t - b.t || a.von.localeCompare(b.von)).slice(0, 90), frei, offen, fehlt, rest };
+  }
+  return { lies, plan, gleich };
 })();
 if (typeof module !== 'undefined') module.exports = Dienstplan;

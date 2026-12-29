@@ -38,12 +38,14 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches && (performance.getE
 <dialog id="frage" class="bogen" aria-labelledby="fragetitel" aria-describedby="fragetext"><form method="dialog"><div class="griff" aria-hidden="true"></div><span class="rund" id="fragebild"></span><h2 id="fragetitel" class="titel"></h2><p id="fragetext"></p><div class="knoepfe"><button value="ja"></button><button value="nein"></button></div></form></dialog>
 <input type="file" id="datei" accept="application/pdf,.pdf" hidden>
 <input type="file" id="sicherung" accept="application/json,.json" hidden>
+<input type="file" id="planbild" accept="image/*" hidden>
 <input type="file" id="abrechnung" accept="application/pdf,.pdf" hidden>
 <script src="pdf.js"></script>
 <script src="abrechnung.js"></script>
 <script src="tabelle.js"></script>
 <script src="lohnsteuer.js"></script>
 <script src="dienstplan.js"></script>
+<script src="planfoto.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
